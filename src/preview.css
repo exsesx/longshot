@@ -1,0 +1,734 @@
+:root {
+  color-scheme: dark;
+  --ground: #101010;
+  --stage: #161616;
+  --pane: #212121;
+  --ink: #f6f6f6;
+  --soft: #bebebe;
+  --control: #303030;
+  --edge: #808080;
+  --accent: #d4d4d4;
+  --primary: #ededed;
+  --on-primary: #191919;
+  --ease: cubic-bezier(.32, .72, 0, 1);
+  --target: 40px;
+  font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink);
+  background: var(--ground);
+}
+
+@media (any-pointer: coarse) {
+  :root { --target: 44px; }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button, label, kbd { user-select: none; }
+header img, #expired img, button svg, kbd { pointer-events: none; }
+
+body {
+  font: inherit;
+  -webkit-font-smoothing: antialiased;
+  margin: 0;
+  display: grid;
+  grid-template: "controls viewer" minmax(0, 1fr) / clamp(280px, 23vw, 338px) minmax(0, 1fr);
+  height: 100dvh;
+  gap: 6px;
+  padding: 6px;
+}
+
+body:not([data-view="ready"]) > :is(aside, .backdrop, main),
+body:not([data-view="loading"]) #loading,
+body:not([data-view="expired"]) #expired { display: none; }
+
+#loading, #expired {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  align-content: safe center;
+  overflow: auto;
+  margin: 0 auto;
+  padding: 24px;
+  color: var(--soft);
+}
+
+#loading {
+  justify-items: center;
+  font-size: 14px;
+}
+
+#expired {
+  max-width: 24rem;
+  justify-items: start;
+  gap: 24px;
+}
+
+#expired h1 { margin: 0 0 8px; color: var(--ink); font-size: 26px; font-weight: 500; letter-spacing: -.035em; }
+#expired p { margin: 0; line-height: 1.5; text-wrap: pretty; }
+#leave { padding-inline-start: calc(var(--px) + var(--optical-edge)); }
+#leave kbd { width: auto; aspect-ratio: auto; padding: 5px 8px; border-radius: 1em; }
+
+aside, main, .backdrop {
+  border-radius: 14px;
+  overflow: auto;
+}
+
+aside {
+  grid-area: controls;
+  background: var(--pane);
+  display: flex;
+  flex-direction: column;
+  padding: clamp(20px, 2vw, 32px);
+}
+
+header, label, button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+header {
+  font-size: 22px;
+  letter-spacing: -.035em;
+  margin-bottom: 32px;
+}
+
+.details {
+  margin-top: auto;
+  color: var(--soft);
+  font-size: 15px;
+  letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.details > div { min-block-size: 1lh; }
+
+#dimensions {
+  font-size: clamp(25px, 2.15vw, 32px);
+  line-height: 1.15;
+  color: var(--ink);
+  letter-spacing: -.035em;
+  margin-bottom: 5px;
+}
+
+#status {
+  grid-column: 1 / -1;
+  min-block-size: var(--target);
+  margin-block-start: 4px;
+  align-content: center;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+#status:empty::before {
+  content: attr(data-hint);
+  color: var(--soft);
+}
+
+fieldset {
+  font: inherit;
+  border: 0;
+  margin: 14px 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+button {
+  --py: .6875em;
+  --px: 1em;
+  --pill: calc(var(--py) + .5lh);
+  --optical-edge: calc(var(--pill) * (1 - pi / 4));
+  appearance: none;
+  border: 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.375;
+  letter-spacing: -.018em;
+  border-radius: var(--pill);
+  padding: var(--py);
+  gap: max(var(--py), var(--px) - (1lh - 1cap) / 2);
+  background: var(--control);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  cursor: pointer;
+}
+
+button svg {
+  flex: none;
+  width: 1lh;
+  height: 1lh;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Both end caps use the button’s line height, even with a smaller key label. */
+fieldset button {
+  --success: #3dd68c;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1lh;
+  text-align: start;
+}
+
+fieldset button kbd { width: 100%; }
+
+button[aria-busy="true"], #panels[aria-busy="true"] button { cursor: progress; }
+
+/* One layer per icon and label pair. The shortcut stays outside the crossfade. */
+.feedback {
+  display: grid;
+  grid-template-columns: 1lh minmax(0, 1fr);
+  column-gap: inherit;
+  pointer-events: none;
+}
+
+.feedback > span {
+  grid-area: 1 / 1 / 2 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  white-space: nowrap;
+  transition: opacity 100ms var(--ease);
+}
+
+.feedback > [aria-hidden] { opacity: 0; }
+button .pending .ring { display: none; }
+button .success svg { color: var(--success); }
+button .error span::before { content: "Retry "; }
+
+#copy {
+  --success: #07693c;
+  color: var(--on-primary);
+  background: var(--primary);
+  box-shadow: none;
+  font-weight: 500;
+}
+
+#fit {
+  margin-left: auto;
+  font-size: 14px;
+  width: var(--target);
+  height: var(--target);
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+}
+
+#fit[aria-pressed="true"] path:first-child,
+#fit[aria-pressed="false"] path:last-child { display: none; }
+
+kbd {
+  font: 400 12px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  margin-inline-start: auto;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  aspect-ratio: 1;
+  background: var(--pane);
+  color: var(--ink);
+  border-radius: 50%;
+}
+
+#copy kbd { color: var(--ink); background: var(--on-primary); }
+
+button:disabled, #copy:disabled {
+  cursor: default;
+  background: var(--pane);
+  color: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+button:disabled kbd, #copy:disabled kbd { background: var(--control); color: var(--soft); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+main:focus-visible { outline-color: var(--ink); outline-offset: -4px; }
+
+label {
+  cursor: pointer;
+  min-block-size: var(--target);
+  font-size: 14px;
+  letter-spacing: -.01em;
+  color: var(--soft);
+  padding: 8px 11px;
+}
+
+label kbd { background: var(--control); }
+
+input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: 0 3px;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--soft);
+  border-radius: 5px;
+  background: var(--ground);
+  cursor: pointer;
+}
+
+input:checked { background: var(--accent); border-color: var(--accent); }
+
+input:checked::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid var(--on-primary);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+/* The backdrop stays in its own grid layer, independent of image scrolling. */
+.backdrop, main { grid-area: viewer; }
+
+.backdrop {
+  position: relative;
+  container-type: size;
+  overflow: clip;
+  pointer-events: none;
+  background: var(--stage);
+}
+
+#wash {
+  position: absolute;
+  inset: -9%;
+  background:
+    radial-gradient(ellipse 52% 62% at 36% 43%, var(--first, #686868), transparent 100%),
+    radial-gradient(ellipse 52% 62% at 64% 57%, var(--second, #474747), transparent 100%);
+  opacity: .48;
+}
+
+main {
+  z-index: 1;
+  display: grid;
+  place-items: start center;
+  padding: clamp(12px, 1.7vw, 30px);
+  overscroll-behavior: contain;
+  scrollbar-color: var(--edge) var(--stage);
+}
+
+#shot {
+  display: block;
+  width: 100%;
+  outline: 1px solid rgb(255 255 255 / .1);
+  outline-offset: -1px;
+  cursor: grab;
+  user-select: none;
+}
+
+#shot:active { cursor: grabbing; }
+
+main.fit {
+  place-items: center;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.fit #shot {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button:enabled:hover { background: #3c3c3c; --edge: #929292; }
+  #copy:enabled:hover { background: #ffffff; }
+  label:hover { color: var(--ink); }
+  label:hover input { border-color: var(--ink); }
+  button:enabled:hover:active { background: #282828; transition-duration: 0s; }
+  #copy:enabled:hover:active { background: #dadada; }
+}
+
+@keyframes spin {
+  to { transform: rotate(1turn); }
+}
+
+/* Extend the reveal past the path's bounds to include the rounded stroke tips. */
+@keyframes check {
+  from { clip-path: inset(-25% 125% -25% -25%); }
+  to { clip-path: inset(-25%); }
+}
+
+@keyframes drift {
+  /* Counter-rotation keeps the gradient upright throughout the orbit. */
+  from { transform: rotate(0turn) translateX(6cqmin) rotate(0turn); }
+  to { transform: rotate(1turn) translateX(6cqmin) rotate(-1turn); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    #loading { opacity: 0; }
+  }
+
+  #loading { transition: opacity 120ms ease-out 160ms; }
+  #wash { animation: drift 16s linear infinite; }
+
+  button { transition: background-color 150ms ease-out, box-shadow 150ms ease-out; }
+  label { transition: color 150ms ease-out; }
+  input { transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+
+  .feedback > span {
+    transform-origin: .5lh center;
+    filter: blur(0);
+    transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  }
+
+  /* Soften the outgoing letters once. Only opacity and transform change per frame. */
+  .feedback > [aria-hidden] {
+    transform: translateY(3px) scale(.97);
+    filter: blur(2px);
+  }
+
+  button[data-state="idle"] .feedback > span {
+    transition-duration: 100ms;
+  }
+
+  /* The tick starts on release and finishes just after the button settles. */
+  .success:not([aria-hidden]) path {
+    animation: check 150ms linear 40ms backwards;
+  }
+
+  button .pending .dots { display: none; }
+
+  button .pending .ring {
+    display: block;
+    transform-origin: center;
+    animation: spin 700ms linear infinite paused;
+  }
+
+  button .pending:not([aria-hidden]) .ring { animation-play-state: running; }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  #wash { transition: opacity 240ms var(--ease); }
+  body:has(#shot:hover) #wash { opacity: .58; transition-delay: 100ms; }
+}
+
+@media (max-width: 760px), (max-height: 490px) {
+  body { grid-template: "controls" auto "viewer" minmax(0, 1fr) / minmax(0, 1fr); }
+
+  aside {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    max-height: 48dvh;
+  }
+
+  header { margin: 0; font-size: 18px; }
+  header img { width: 24px; height: 24px; }
+  #fit { margin: 0; }
+  .details {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 8px;
+    margin: 0;
+    font-size: 14px;
+  }
+
+  #dimensions { font: inherit; margin: 0; }
+  fieldset { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+  fieldset:has(#share[hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  fieldset button {
+    --py: calc((var(--target) - 1lh) / 2);
+    gap: .4375em;
+    font-size: 14px;
+    justify-content: center;
+  }
+  button .error span { text-transform: capitalize; }
+  button .error span::before { content: none; }
+  label { grid-row: 1; grid-column: 2; padding: 0; font-size: 13px; gap: 6px; }
+}
+
+@media (max-width: 590px) {
+  kbd, fieldset svg { display: none; }
+  #leave { padding-inline-end: calc(var(--px) + var(--optical-edge)); }
+  .feedback { grid-template-columns: minmax(0, 1fr); }
+  button .success { color: var(--success); }
+  button .error span::before { content: "↻ "; }
+  fieldset button {
+    --px: .25em;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: calc(var(--px) + var(--optical-edge));
+    text-align: center;
+  }
+}
+
+@media (max-width: 360px) {
+  aside { padding-inline: 10px; }
+  header { gap: 6px; font-size: 16px; }
+  header img { width: 20px; height: 20px; }
+  label { font-size: 12px; }
+  fieldset { gap: 4px; }
+  fieldset button { --px: 0px; }
+}
+
+@media (forced-colors: active) {
+  button, input { border: 1px solid ButtonText; }
+  button .success, button .success svg { color: inherit; }
+  input { appearance: auto; }
+  input::after { display: none; }
+  #wash { display: none; }
+}
+
+/* Capture choices and limitations stay visible beside the preview. */
+#guidance {
+  --surface-ring: 0 0 0 1px rgb(255 255 255 / .1);
+  --hairline: 1px;
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  margin-block-end: 24px;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -.01em;
+}
+
+@media (min-resolution: 2dppx) {
+  #guidance { --hairline: .5px; }
+}
+
+#guidance p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.explanation .heading { anchor-name: --site-details; }
+
+.heading :is(h2, h3) {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -.025em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+#guidance button { touch-action: manipulation; }
+
+.heading button {
+  position: relative;
+  padding: 0;
+  inline-size: 24px;
+  block-size: 24px;
+  flex: none;
+  justify-content: center;
+  color: var(--soft);
+  background: transparent;
+  box-shadow: none;
+}
+
+.heading button::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+
+.heading svg { width: 18px; height: 18px; }
+#guidance .explanation > p { margin-block-start: 6px; }
+
+#panels {
+  display: grid;
+  gap: 8px;
+}
+
+#panels.compact {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+#panels button {
+  --py: calc(22px - .5lh);
+  inline-size: 100%;
+  min-block-size: 44px;
+  line-height: 22px;
+  gap: 8px;
+  padding-inline: calc(var(--px) + var(--optical-edge)) var(--py);
+  padding-block: 0;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+#panels.compact button {
+  padding-inline-start: calc(var(--py) + var(--optical-edge));
+  gap: 4px;
+}
+
+/* Both labels size the same track so the button stays still during a retry. */
+#panels button > span { display: grid; }
+#panels button > span > span { grid-area: 1 / 1; text-align: start; }
+#panels button .trying, #panels button[aria-busy] .ready { visibility: hidden; opacity: 0; }
+#panels button[aria-busy] .trying { visibility: visible; opacity: 1; }
+#panels button kbd { display: grid; flex: none; }
+
+/* Three panes still fit in one row with the keys above the labels. */
+#panels.compact:has(> :nth-child(3)) {
+  grid-auto-columns: minmax(68px, 1fr);
+
+  button {
+    flex-direction: column-reverse;
+    justify-content: center;
+    padding: 9px 0;
+    border-radius: 16px;
+  }
+
+  button kbd { margin-inline: 0; }
+  button > span > span { text-align: center; }
+}
+
+#site {
+  --width: min(312px, 100vw - 16px);
+  position: fixed;
+  position-anchor: --site-details;
+  inset: auto;
+  inset-inline-start: clamp(8px, anchor(left) - 16px, 100% - var(--width) - 8px);
+  inset-block-start: calc(anchor(bottom) + 6px);
+  position-try-fallbacks: flip-block;
+  max-block-size: calc(100dvh - 32px);
+  inline-size: var(--width);
+  margin: 0;
+  border: none;
+  padding: 16px;
+  border-radius: 16px;
+  box-shadow: var(--surface-ring);
+  background: var(--control);
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+#site .heading { margin-block-end: 8px; justify-content: space-between; }
+#site h3 { font-size: 16px; }
+#site button { background: var(--pane); color: var(--ink); }
+#site p { color: var(--accent); }
+
+#host {
+  display: block;
+  margin-block-start: 12px;
+  font: 400 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: normal;
+  word-break: break-all;
+  text-wrap: balance;
+  user-select: all;
+  padding-block-start: 12px;
+  border-block-start: var(--hairline) solid rgb(255 255 255 / .2);
+}
+
+#host span { word-break: normal; overflow-wrap: anywhere; }
+
+@media (max-height: 490px) {
+  #site { inset: 0; margin: auto; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #guidance .heading button:hover {
+    color: var(--ink);
+    background: color-mix(in oklch, var(--ink) 10%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #guidance .heading button {
+    transition: color 150ms ease-out, background-color 150ms ease-out, transform 150ms ease-out;
+  }
+
+  .heading button:active { transform: scale(.97); }
+
+  #site:popover-open {
+    transform-origin: 50% 0%;
+    transition: opacity 140ms ease-out, transform 160ms var(--ease);
+
+    @starting-style { transform: translateY(-3px) scale(.98); opacity: 0; }
+  }
+
+  #panels button > span > span { transition: opacity 140ms var(--ease); }
+  #panels button[aria-busy] kbd { font-size: 0; }
+
+  #panels button[aria-busy] kbd::after {
+    content: "";
+    width: 12px;
+    aspect-ratio: 1;
+    border-radius: 100%;
+    border: 1.5px solid currentColor;
+    border-right-color: transparent;
+    animation: spin 700ms linear infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  #site { border: 1px solid CanvasText; }
+}
+
+@media (min-width: 761px) and (min-height: 491px) {
+  #guidance {
+    padding-block-start: 22px;
+    border-block-start: var(--hairline) solid rgb(255 255 255 / .18);
+  }
+
+  aside:has(#guidance:not([hidden])) header { margin-block-end: 22px; }
+}
+
+@media (max-width: 760px), (max-height: 490px) {
+  #guidance {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+    gap: 10px;
+
+    @media (min-width: 560px) {
+      &:has(#panels:not([hidden])) {
+        align-items: center;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 16px;
+      }
+    }
+  }
+
+  body:has(#guidance:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
+  aside:has(#guidance:not([hidden])) { max-height: max(160px, 100dvh - 144px); }
+  aside:has(#guidance:not([hidden])) .details { grid-row: 3; }
+  #guidance .heading h2 { font-size: 15px; }
+  #guidance .explanation p { margin-block-start: 2px; font-size: 13px; }
+}
+
+@media (min-width: 761px) and (491px <= height < 680px) {
+  aside:has(#guidance:not([hidden])) {
+    padding-block: 14px;
+
+    header { margin-block-end: 10px; }
+    #guidance { gap: 10px; margin-block-end: 12px; padding-block-start: 14px; }
+    .explanation p { font-size: 13px; margin-block-start: 4px; }
+    fieldset { gap: 6px; margin-block: 10px 6px; }
+    fieldset button { --py: calc((var(--target) - 1lh) / 2); }
+  }
+}
+
+@media (min-width: 761px) and (491px <= height < 600px) {
+  aside:has(#guidance:not([hidden])) {
+    padding-block: 10px;
+
+    header { margin-block-end: 0; }
+    #guidance { border: 0; padding-block-start: 6px; margin-block-end: 8px; gap: 6px; }
+    .details { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; font-size: 13px; }
+    #dimensions { font: inherit; margin: 0; }
+    fieldset { gap: 4px; margin-block: 6px 0; }
+  }
+}

@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Conversation fixture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #eee; background: #191919; font: 16px system-ui; }
+  nav, main { position: fixed; inset-block: 0; }
+  nav { width: 224px; overflow-y: auto; background: #272727; border-right: 1px solid #555; }
+  nav div { height: 5000px; padding-top: 220px; }
+  nav div::before { content: ""; display: block; height: 28px; background: #fe140a; }
+  nav div::after { content: ""; display: block; height: 1px; width: 224px; background: #555; }
+  main { left: 224px; right: 0; }
+  header, footer { position: absolute; inset-inline: 0; z-index: 1; background: #12cc44; }
+  header { top: 0; height: 48px; }
+  footer { bottom: 0; height: 64px; }
+  section { position: absolute; inset: 48px 0 64px; overflow-y: auto; scroll-behavior: smooth; }
+  #messages { position: relative; height: 2173px; background: #191919; }
+  #ruler { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
+  article { padding: 28px 48px; line-height: 1.6; }
+  article:nth-child(odd) { text-align: right; }
+  #end { position: absolute; bottom: 0; right: 0; }
+  #jump { position: fixed; z-index: 4; left: 50%; bottom: 90px; width: 46px; height: 46px; background: #fe140a; }
+  .sticky section, .overlay section { inset: 0; }
+  .sticky header, .sticky footer { position: sticky; }
+  .sticky #jump { position: absolute; bottom: 76px; }
+  .overlay #thread { padding-block: 48px 64px; }
+  .reverse section { display: flex; flex-direction: column-reverse; }
+  .reverse #thread { flex-shrink: 0; }
+  .pinned main, .pinned section { position: static; }
+  .pinned main { margin-left: 224px; padding-block: 48px 120px; }
+  .pinned section { overflow-y: visible; }
+  .pinned header, .pinned footer { position: fixed; left: 224px; }
+</style>
+<nav><div>Other conversations</div></nav>
+<main>
+  <header>Conversation controls</header>
+  <section role="log">
+    <div id="thread">
+      <div id="messages">
+        <canvas id="ruler" width="32" height="2173"></canvas>
+        <article>First message</article>
+        <article id="end">Last message</article>
+      </div>
+    </div>
+  </section>
+  <footer><textarea>Unsent draft</textarea></footer>
+  <button id="jump">↓</button>
+</main>
+<script>
+  const mode = location.search.slice(1);
+  const area = document.querySelector("section");
+  const messages = document.querySelector("#messages");
+  const nav = document.querySelector("nav");
+  const canvas = document.querySelector("canvas");
+
+  document.body.className = mode;
+  nav.scrollTop = 107;
+
+  if (mode === "sticky") {
+    area.prepend(document.querySelector("header"));
+    area.append(document.querySelector("footer"));
+    document.querySelector("footer").append(document.querySelector("#jump"));
+  }
+
+  if (mode === "divider") {
+    const date = document.createElement("div");
+    date.style.cssText = "position:sticky;top:0;margin-top:380px;height:40px";
+    date.textContent = "Yesterday";
+    messages.style.display = "flow-root";
+    messages.prepend(date);
+  }
+
+  if (mode === "pinned") {
+    messages.setAttribute("data-conversation-transcript", "");
+    scrollTo(0, document.scrollingElement.scrollHeight);
+    addEventListener("scroll", () => scrollTo(0, document.scrollingElement.scrollHeight));
+  }
+
+  if (mode === "locked-panel") {
+    messages.setAttribute("data-conversation-transcript", "");
+    area.addEventListener("scroll", () => area.scrollTo({ top: area.scrollHeight, behavior: "instant" }));
+  }
+
+  if (mode === "bigchat") {
+    messages.style.height = "34000px";
+    canvas.height = 3000;
+  }
+
+  const ctx = canvas.getContext("2d");
+  for (let y = 0; y < canvas.height; y++) {
+    ctx.fillStyle = "rgb(" + [y * 73 % 251, y * 89 % 197, y * 47 % 149] + ")";
+    ctx.fillRect(0, y, 32, 1);
+  }
+
+  if (mode === "open-shadow") {
+    const main = document.querySelector("main");
+    const shadow = main.attachShadow({ mode: "open" });
+    shadow.append(document.querySelector("style").cloneNode(true), ...main.children);
+  }
+
+  let start = 813;
+
+  if (mode === "reverse") start = -813;
+  if (mode === "locked-panel") start = area.scrollHeight;
+
+  area.scrollTo({ top: start, behavior: "instant" });
+</script>

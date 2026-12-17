@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Longshot</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="preview.css">
+  <link rel="stylesheet" href="notice.css">
+  <script type="module" src="preview.js"></script>
+</head>
+<body data-view="loading">
+  <p id="loading" role="status">Preparing preview…</p>
+
+  <aside>
+    <header>
+      <img src="icons/128.png" width="30" height="30" alt="" draggable="false">
+      Longshot
+      <button id="fit" title="Fit width (F)" aria-label="Fit page" aria-pressed="true" aria-keyshortcuts="f" disabled>
+        <svg viewBox="0 0 24 24">
+          <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
+          <path d="M3 12h18M8 7l-5 5 5 5m8-10 5 5-5 5"/>
+        </svg>
+      </button>
+    </header>
+
+    <section id="guidance" aria-labelledby="guidance-title" hidden>
+      <div class="explanation">
+        <div class="heading">
+          <h2 id="guidance-title"></h2>
+          <button id="site-info" popovertarget="site" aria-label="View site access details" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 11v5m0-9v.3"/>
+            </svg>
+          </button>
+        </div>
+        <p id="reason"></p>
+      </div>
+
+      <div id="panels" role="group" aria-labelledby="guidance-title" hidden></div>
+
+      <div id="site" popover role="group" aria-labelledby="site-title">
+        <div class="heading">
+          <h3 id="site-title">Site access</h3>
+          <button popovertarget="site" popovertargetaction="hide" aria-label="Close site details">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+          </button>
+        </div>
+        <p>Access applies to every page on the selected host.</p>
+        <code id="host"></code>
+      </div>
+    </section>
+
+    <div class="details">
+      <div id="dimensions"></div>
+      <div id="format"></div>
+      <div id="status" role="status"></div>
+    </div>
+
+    <fieldset disabled>
+      <button id="copy" aria-keyshortcuts="c Control+c Meta+c">
+        <span class="feedback" aria-live="polite" aria-atomic="true">
+          <span class="idle">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>
+            Copy
+          </span>
+        </span>
+        <kbd aria-hidden="true">C</kbd>
+      </button>
+      <button id="save" aria-keyshortcuts="s Control+s Meta+s">
+        <span class="feedback" aria-live="polite" aria-atomic="true">
+          <span class="idle">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            Save
+          </span>
+        </span>
+        <kbd aria-hidden="true">S</kbd>
+      </button>
+      <button id="open" aria-keyshortcuts="o" title="Open PNG in a new tab">
+        <span class="feedback" aria-live="polite" aria-atomic="true">
+          <span class="idle">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L9 15m0-10H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg>
+            Open
+          </span>
+        </span>
+        <kbd aria-hidden="true">O</kbd>
+      </button>
+      <button id="share" disabled hidden aria-keyshortcuts="h">
+        <span class="feedback" aria-live="polite" aria-atomic="true">
+          <span class="idle">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 14V3M8 7l4-4 4 4M7 10H5v11h14V10h-2"/></svg>
+            Share…
+          </span>
+        </span>
+        <kbd aria-hidden="true">H</kbd>
+      </button>
+    </fieldset>
+
+    <label><input type="checkbox" id="close" aria-keyshortcuts="a">Close after action<kbd>A</kbd></label>
+  </aside>
+
+  <div class="backdrop" aria-hidden="true"><div id="wash"></div></div>
+  <main class="fit" tabindex="0" aria-label="Screenshot">
+    <img id="shot" alt="Full-page screenshot" draggable="true" hidden>
+  </main>
+
+  <section id="expired" aria-labelledby="expired-title">
+    <img src="icons/128.png" width="48" height="48" alt="Longshot" draggable="false">
+    <div role="alert">
+      <h1 id="expired-title">Preview expired</h1>
+      <p>Reloading clears the screenshot. Go back to the original tab and capture the page again.</p>
+    </div>
+    <button id="leave" aria-keyshortcuts="Escape">Close preview<kbd aria-hidden="true">Esc</kbd></button>
+  </section>
+
+  <template id="choice">
+    <button aria-describedby="reason">
+      <span aria-live="polite">
+        <span class="ready"></span>
+        <span class="trying">Starting</span>
+      </span>
+      <kbd aria-hidden="true"></kbd>
+    </button>
+  </template>
+
+  <template id="action-states">
+    <span class="pending" aria-hidden="true">
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <path class="ring" d="M20 12a8 8 0 1 1-8-8"/>
+        <path class="dots" d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>
+      </svg>
+    </span>
+    <span class="success" aria-hidden="true">
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor" fill-opacity=".08"/>
+        <path d="m7.75 12 2.85 2.9 5.85-6" stroke-width="2.1"/>
+      </svg>
+    </span>
+    <span class="error" aria-hidden="true">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg>
+      <span></span>
+    </span>
+  </template>
+</body>
+</html>

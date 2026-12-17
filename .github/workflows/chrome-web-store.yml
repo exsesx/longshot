@@ -1,0 +1,60 @@
+name: Chrome Web Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag, otherwise use the selected branch"
+        required: false
+        type: string
+      publish:
+        description: "Submit for review and publish after approval"
+        default: false
+        type: boolean
+      status_only:
+        description: "Report store status without uploading"
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrome-web-store
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: chrome-web-store
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright-core install --with-deps --no-shell chromium
+      - run: npm test
+
+      - name: Package extension
+        id: package
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          node scripts/package.js
+          echo "zip=$(ls release/*.zip)" >> "$GITHUB_OUTPUT"
+
+      - uses: exsesx/chrome-web-store-action@v1
+        with:
+          zip: ${{ steps.package.outputs.zip }}
+          publish: ${{ inputs.publish }}
+          status-only: ${{ inputs.status_only }}
+          publisher-id: ${{ vars.CWS_PUBLISHER_ID }}
+          extension-id: ${{ vars.CWS_EXTENSION_ID }}
+          service-account-json: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}

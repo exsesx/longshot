@@ -1,0 +1,77 @@
+.capture-popup {
+  margin: 0;
+  width: 378px;
+  color-scheme: dark;
+  background: #212121;
+  -webkit-font-smoothing: antialiased;
+}
+
+.notice:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  gap: 12px;
+  align-items: start;
+  padding: 18px 14px 18px 18px;
+  box-sizing: border-box;
+  color: #f6f6f6;
+  background: #212121;
+  font: 400 14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+
+.capture-popup .notice:not([hidden]) { grid-template-columns: 30px minmax(0, 1fr) 28px; }
+.notice img { width: 30px; height: 30px; pointer-events: none; user-select: none; }
+.notice strong { font-size: 15px; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+.notice p { margin: 4px 0 0; color: #d4d4d4; text-wrap: pretty; }
+
+.notice button {
+  position: relative;
+  display: grid;
+  place-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: -3px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #383838;
+  color: #f6f6f6;
+  font: 400 21px/1 system-ui;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.notice button::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.notice button:focus-visible { outline: 2px solid #ededed; outline-offset: 3px; }
+
+body:not(.capture-popup) .notice {
+  position: fixed;
+  z-index: 2;
+  inset: auto 22px 22px auto;
+  width: min(390px, 100vw - 44px);
+  border-radius: 14px;
+  border: 1px solid #626262;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .notice button:enabled:hover { background: #515151; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notice button { transition: background-color 150ms ease-out, transform 150ms ease-out; }
+  .notice button:active { transform: scale(.97); }
+
+  @starting-style {
+    body:not(.capture-popup) .notice { opacity: 0; transform: translateY(6px); }
+  }
+
+  body:not(.capture-popup) .notice {
+    transition: opacity 160ms ease-out, transform 180ms cubic-bezier(.32, .72, 0, 1);
+  }
+}

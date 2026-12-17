@@ -1,0 +1,472 @@
+import type { Choice, Shot } from "./background.js";
+import { dismissNotice, readingTimer, showNotice } from "./notice.js";
+import { originalPNG } from "./png.js";
+
+const image = document.querySelector<HTMLImageElement>("#shot")!;
+const viewer = document.querySelector("main")!;
+const actions = document.querySelector("fieldset")!;
+const actionStates = document.querySelector<HTMLTemplateElement>("#action-states")!;
+const status = document.querySelector<HTMLElement>("#status")!;
+const autoClose = document.querySelector<HTMLInputElement>("#close")!;
+const fit = document.querySelector<HTMLButtonElement>("#fit")!;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+const closeKey = "closeAfterAction";
+const fitKey = "fitPage";
+autoClose.checked = localStorage.getItem(closeKey) === "true";
+setFit(localStorage.getItem(fitKey) !== "false");
+
+window.addEventListener("storage", event => {
+  if (event.key === closeKey) autoClose.checked = event.newValue === "true";
+  if (event.key === fitKey) setFit(event.newValue !== "false");
+});
+
+autoClose.onchange = () => {
+  localStorage.setItem(closeKey, String(autoClose.checked));
+};
+
+function setFit(fitted: boolean) {
+  viewer.classList.toggle("fit", fitted);
+  const label = fitted ? "Fit width" : "Fit page";
+  fit.setAttribute("aria-pressed", String(fitted));
+  fit.title = label + " (F)";
+  image.title = fit.title;
+  viewer.scrollTop = 0;
+}
+
+function toggleFit() {
+  press(fit);
+  const fitted = !viewer.classList.contains("fit");
+  setFit(fitted);
+  localStorage.setItem(fitKey, String(fitted));
+}
+
+const feedback = {
+  copy: {
+    pending: "Copying", success: "Copied",
+    error: "Couldn’t copy the PNG", hint: "Try copying again or save the file.",
+  },
+  save: {
+    pending: "Saving", success: "Started",
+    error: "Couldn’t save the PNG", hint: "Try saving again or drag the image to your desktop.",
+  },
+  open: {
+    pending: "Opening", success: "Opened",
+    error: "Couldn’t open the PNG", hint: "Save the file and open it from Downloads.",
+  },
+  share: {
+    pending: "Sharing", success: "Shared",
+    error: "Couldn’t share the PNG", hint: "Copy the image and paste it into the app.",
+  },
+};
+
+// Damped spring sampled through the first rebound. An 11% overshoot on a 2% press
+// takes the button just 0.22% past its resting size.
+const releaseSpring = `linear(
+  0, .057, .195, .371, .554, .722, .863, .97, 1.044, 1.088,
+  1.107, 1.109, 1.098, 1.081, 1.061, 1.041, 1.024, 1.01, 1
+)`;
+
+let latest: HTMLButtonElement;
+let pending = 0;
+let allSucceeded = true;
+let closeTimer: number;
+
+function press(button: HTMLButtonElement) {
+  if (reducedMotion.matches) return;
+
+  const pulse = button.getAnimations().find(animation => animation.id === "press");
+  const start = pulse ? getComputedStyle(button).transform : "none";
+  const pressed = button.closest("fieldset") ? "scale(.98)" : "scale(.97)";
+  pulse?.cancel();
+  button.animate([
+    { transform: start, easing: "cubic-bezier(.23, 1, .32, 1)" },
+    { transform: pressed, offset: .25, easing: releaseSpring },
+    { transform: "none" }
+  ], { duration: 160, id: "press" });
+}
+
+function action(id: keyof typeof feedback, run: () => Promise<void>, detail = "") {
+  const button = document.querySelector<HTMLButtonElement>("#" + id)!;
+  const region = button.querySelector(".feedback")!;
+  const text = feedback[id];
+
+  region.append(actionStates.content.cloneNode(true));
+  const states = {
+    idle: region.querySelector(".idle")!,
+    pending: region.querySelector(".pending")!,
+    success: region.querySelector(".success")!,
+    error: region.querySelector(".error")!
+  };
+  states.pending.append(text.pending);
+  states.success.append(text.success);
+  states.error.querySelector("span")!.textContent = id;
+
+  let active = states.idle;
+  let reveal: number;
+  let stopReset: (() => void) | undefined;
+  button.dataset.state = "idle";
+
+  function display(state: keyof typeof states, message = "") {
+    if (active !== states[state]) {
+      active.ariaHidden = "true";
+      active = states[state];
+      active.ariaHidden = null;
+    }
+
+    button.dataset.state = state;
+    button.ariaLabel = state === "error" ? "Retry " + id : null;
+
+    if (latest === button) status.textContent = message;
+  }
+
+  button.disabled = false;
+  button.onclick = async () => {
+    if (button.ariaBusy === "true") return;
+
+    press(button);
+    dismissNotice();
+    clearTimeout(closeTimer);
+    clearTimeout(reveal);
+    stopReset?.();
+    if (!pending) allSucceeded = true;
+
+    pending++;
+    latest = button;
+    button.ariaBusy = "true";
+    button.ariaDisabled = "true";
+    status.textContent = "";
+
+    let result: "success" | "idle" | "error" = "success";
+    let pendingUntil = 0;
+    const loading = setTimeout(() => {
+      display("pending", detail);
+      pendingUntil = performance.now() + 300;
+    }, 160);
+
+    try {
+      await run();
+    } catch (error) {
+      allSucceeded = false;
+      result = error instanceof DOMException && error.name === "AbortError" ? "idle" : "error";
+    }
+
+    clearTimeout(loading);
+    button.ariaBusy = null;
+    button.ariaDisabled = null;
+    pending--;
+
+    // Keep a visible spinner legible without delaying the export or the next press.
+    const wait = Math.max(0, pendingUntil - performance.now());
+    const finish = () => {
+      display(result, result === "success" && id === "save" ? "Download started" : "");
+      if (result === "error") showNotice(text.error, text.hint);
+
+      if (result !== "idle") {
+        stopReset = readingTimer(button, 2400, () => display("idle"));
+      }
+    };
+
+    if (wait) reveal = window.setTimeout(finish, wait);
+    else finish();
+
+    if (!pending && allSucceeded && autoClose.checked) {
+      closeTimer = window.setTimeout(() => {
+        if (autoClose.checked) window.close();
+      }, wait + 300);
+    }
+  };
+}
+
+function tintBackdrop() {
+  // Sample once. Weight colorful pixels so a page's gray background can't drown out its accents.
+  const context = new OffscreenCanvas(64, 64).getContext("2d");
+  if (!context) return;
+
+  context.imageSmoothingEnabled = false;
+  context.drawImage(image, 0, 0, 64, 64);
+  const { data } = context.getImageData(0, 0, 64, 64);
+  const hues = Array.from({ length: 24 }, (_, i) => ({ hue: i * 15, weight: 0 }));
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]!;
+    const g = data[i + 1]!;
+    const b = data[i + 2]!;
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    if (chroma < 28) continue;
+
+    const angle = Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b);
+    const bucket = Math.round(angle * 12 / Math.PI);
+    hues.at(bucket)!.weight += chroma * chroma;
+  }
+
+  hues.sort((a, b) => b.weight - a.weight);
+  const first = hues[0]!;
+  if (!first.weight) return;
+
+  const second = hues.find(({ hue, weight }) => {
+    const distance = Math.abs(hue - first.hue);
+
+    return distance >= 45 && distance <= 315 && weight >= first.weight * .1;
+  });
+
+  const wash = document.querySelector<HTMLElement>("#wash")!;
+  wash.style.setProperty("--first", `hsl(${first.hue} 72% 54%)`);
+  wash.style.setProperty("--second", `hsl(${second?.hue ?? first.hue} 68% 48%)`);
+}
+
+function guidance(title: string, reason: string) {
+  document.querySelector("#guidance-title")!.textContent = title;
+  document.querySelector("#reason")!.textContent = reason;
+  document.querySelector<HTMLElement>("#guidance")!.hidden = false;
+}
+
+function showSite(choices: Choice[]) {
+  const hostList = document.querySelector("#host")!;
+  const hosts = new Set(choices.map(choice => choice.access).filter(Boolean));
+
+  for (const [index, { access }] of choices.entries()) {
+    if (!access) continue;
+
+    // Keep the service name together when the generated prefix wraps.
+    const split = access.endsWith(".claudeusercontent.com") ? access.indexOf(".") + 1 : access.lastIndexOf("-") + 1;
+    const suffix = document.createElement("span");
+    suffix.textContent = access.slice(split);
+
+    if (hostList.hasChildNodes()) hostList.append(document.createElement("br"));
+    if (hosts.size > 1) hostList.append(`${index + 1} · `);
+
+    hostList.append(access.slice(0, split), suffix);
+    if (hosts.size === 1) break;
+  }
+
+  document.querySelector<HTMLButtonElement>("#site-info")!.hidden = false;
+}
+
+function panelNames(choices: Choice[]) {
+  // The page ranks panels by size. Shortcuts should follow their position instead.
+  const boxes = choices.map(choice => choice.target.box);
+  const horizontal = Math.max(...boxes.map(box => box.y)) < Math.min(...boxes.map(box => box.y + box.height));
+
+  choices.sort(({ target: a }, { target: b }) => {
+    if (horizontal) return a.box.x - b.box.x;
+
+    return a.box.y - b.box.y || a.box.x - b.box.x;
+  });
+
+  if (choices.length === 2) return horizontal ? ["Left", "Right"] : ["Upper", "Lower"];
+  if (choices.length === 3) return horizontal ? ["Left", "Middle", "Right"] : ["Upper", "Middle", "Lower"];
+
+  return [];
+}
+
+function showVisibleArea(visible: NonNullable<Shot["visible"]>) {
+  const { choices, reason } = visible;
+  document.querySelector("#format")!.textContent = "Visible area only · PNG";
+  image.alt = "Screenshot of the visible area only";
+  document.title = "Visible area only · " + document.title;
+  status.hidden = true;
+
+  if (!choices?.length) {
+    guidance("Full page unavailable", reason);
+
+    return;
+  }
+
+  const names = panelNames(choices);
+  const requests = choices.filter(choice => choice.access);
+  const host = requests[0]?.access;
+  const multiple = choices.length > 1;
+  const claude = host?.endsWith(".claudeusercontent.com");
+
+  if (host) showSite(choices);
+
+  if (multiple) {
+    let detail = reason;
+
+    if (host) {
+      detail = claude && requests.length === 1
+        ? "The artifact needs site access. Access ends after capture."
+        : "Access to the selected panel ends after capture.";
+    }
+
+    guidance("Choose a panel", detail);
+  } else {
+    guidance(claude ? "Claude artifact" : "Google Apps Script", reason);
+  }
+
+  const group = document.querySelector<HTMLElement>("#panels")!;
+  const template = document.querySelector<HTMLTemplateElement>("#choice")!;
+  const compact = !host && names.length > 0;
+  group.classList.toggle("compact", compact);
+  group.hidden = false;
+
+  for (const [index, choice] of choices.entries()) {
+    const button = template.content.querySelector("button")!.cloneNode(true) as HTMLButtonElement;
+    const number = String(index + 1);
+    const position = names[index]?.toLowerCase();
+    const panel = position ? position + " panel" : "panel " + number;
+    let label = "Capture " + panel;
+
+    if (choice.access) {
+      let subject = position ?? panel;
+
+      if (!multiple) subject = "full page";
+      else if (claude && requests.length === 1) subject = "artifact";
+
+      label = "Allow & capture " + subject;
+    }
+
+    button.querySelector(".ready")!.textContent = host ? label : names[index] ?? "Panel " + number;
+    if (!compact) button.querySelector(".trying")!.textContent = "Starting capture…";
+
+    button.querySelector("kbd")!.textContent = number;
+    button.ariaLabel = label;
+    button.setAttribute("aria-keyshortcuts", number);
+    button.onclick = () => retryCapture(button, choice, group);
+    group.append(button);
+  }
+}
+
+async function retryCapture(button: HTMLButtonElement, choice: Choice, group: HTMLElement) {
+  if (group.ariaBusy === "true") return;
+
+  document.querySelector<HTMLElement>("#site:popover-open")?.hidePopover();
+  press(button);
+  group.ariaBusy = "true";
+  button.ariaBusy = "true";
+
+  for (const item of group.querySelectorAll("button")) item.ariaDisabled = "true";
+
+  dismissNotice();
+
+  try {
+    const opened = await chrome.runtime.sendMessage({ action: "capture-panel", choice });
+
+    if (opened === "denied") {
+      showNotice("Access wasn’t granted", "You can still copy or save this view.", "status");
+    } else if (opened) {
+      window.close();
+    } else {
+      showNotice("Couldn’t capture this page", "Return to the original tab and try again.");
+    }
+  } catch {
+    showNotice("Couldn’t finish the capture", "Return to the original tab and try again.");
+  } finally {
+    group.ariaBusy = null;
+    button.ariaBusy = null;
+
+    for (const item of group.querySelectorAll("button")) item.ariaDisabled = null;
+  }
+}
+
+async function show(shot: Shot) {
+  const { png, width, height, tiles, visible } = shot;
+  const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+  const filename = `Longshot-${visible ? "visible-" : ""}${stamp}.png`;
+  const files = [new File([png], filename, { type: png.type })];
+  const canShare = navigator.canShare?.({ files });
+
+  const url = URL.createObjectURL(png);
+  image.src = url;
+  await image.decode();
+
+  tintBackdrop();
+
+  image.ondragstart = event => {
+    const drag = event.dataTransfer;
+    if (!drag) return;
+
+    drag.effectAllowed = "copy";
+    // Keep Chromium’s native image item. DownloadURL supplies a suggested filename.
+    drag.setData("DownloadURL", `image/png:${filename}:${url}`);
+  };
+
+  image.hidden = false;
+  image.onclick = fit.onclick = toggleFit;
+  fit.disabled = false;
+
+  const dimensions = `${width} × ${height}`;
+  document.querySelector("#dimensions")!.textContent = dimensions;
+  document.title = `Longshot · ${dimensions}`;
+
+  if (visible) {
+    showVisibleArea(visible);
+  } else if (tiles.length) {
+    document.querySelector("#format")!.textContent = `Preview · ${image.naturalWidth} × ${image.naturalHeight}`;
+    guidance("Smaller preview", `Save keeps all ${dimensions} pixels. Other actions use the preview.`);
+  } else {
+    const size = png.size < 1e6 ? Math.ceil(png.size / 1e3) + " KB" : (png.size / 1e6).toFixed(1) + " MB";
+    document.querySelector("#format")!.textContent = `PNG · ${size}`;
+    status.dataset.hint = "Drag the PNG or click to zoom.";
+  }
+
+  action("copy", () =>
+    navigator.clipboard.write([new ClipboardItem({ "image/png": png })])
+  );
+
+  action("save", async () => {
+    const file = await originalPNG(shot);
+    const link = document.createElement("a");
+    link.href = file === png ? url : URL.createObjectURL(file);
+    link.download = filename;
+    link.click();
+
+    if (file !== png) setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  }, tiles.length ? "Preparing full-resolution PNG…" : "");
+
+  action("open", async () => {
+    await chrome.tabs.create({ url });
+  });
+
+  if (canShare) {
+    document.querySelector<HTMLButtonElement>("#share")!.hidden = false;
+    action("share", () => navigator.share({ files }));
+  }
+
+  actions.disabled = false;
+}
+
+document.addEventListener("keydown", event => {
+  if (event.isComposing || event.altKey || event.shiftKey) return;
+
+  if (event.repeat) {
+    if (event.key === "Enter" && event.target instanceof HTMLButtonElement) event.preventDefault();
+
+    return;
+  }
+
+  const key = event.key.toLowerCase();
+
+  if ((event.metaKey || event.ctrlKey) && key !== "c" && key !== "s") return;
+  if ((event.metaKey || event.ctrlKey) && key === "c" && window.getSelection()?.toString()) return;
+
+  if (key === "escape") {
+    if (document.querySelector(":popover-open")) return;
+
+    if (!dismissNotice()) window.close();
+
+    return;
+  }
+
+  const control = [...document.querySelectorAll<HTMLElement>("[aria-keyshortcuts]")].find(element =>
+    element.getAttribute("aria-keyshortcuts")?.split(" ")[0] === key
+  );
+
+  if (!control?.checkVisibility()) return;
+
+  event.preventDefault();
+  control.click();
+});
+
+try {
+  const shot: Shot | undefined = await chrome.runtime.sendMessage("preview");
+
+  if (!shot) throw new Error("No capture");
+
+  await show(shot);
+  document.body.dataset.view = "ready";
+} catch {
+  document.body.dataset.view = "expired";
+  document.querySelector<HTMLButtonElement>("#leave")!.onclick = () => window.close();
+}

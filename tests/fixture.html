@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Longshot fixture</title>
+<style>
+  html { scroll-behavior: smooth; }
+  body { margin: 0; height: 1823px; background: #f4f7fb; font: 16px system-ui; }
+  #ruler { position: absolute; inset: 0 auto auto 0; width: 32px; image-rendering: pixelated; }
+  main { margin-left: 48px; }
+  h1 { margin: 0; padding: 80px 0 24px; }
+  header, footer { position: fixed; z-index: 1; left: 40px; right: 0; height: 32px; }
+  header { top: 0; background: #fe140a; }
+  footer { bottom: 0; background: #0c46f0; }
+  aside { position: sticky; top: 35px; height: 27px; background: #12cc44; }
+  section { overflow: auto; height: 100px; width: 240px; background: #dbe8fa; }
+  section div { height: 1400px; }
+  @keyframes pulse { to { opacity: 0.4; } }
+  .pulse { animation: pulse 2s infinite alternate; }
+  img { position: absolute; top: 1450px; left: 64px; }
+</style>
+<canvas id="ruler" width="32"></canvas>
+<main>
+  <header>Fixed header</header>
+  <h1>Longshot</h1>
+  <aside>Sticky strip</aside>
+  <section><div>Nested panel</div></section>
+  <p class="pulse">Animated text</p>
+  <img src="lazy.svg" width="80" height="55" loading="lazy" alt="Lazy square">
+  <footer>Fixed footer</footer>
+</main>
+<script>
+  const scenario = location.search.slice(1);
+  const heights = { short: 130, fractional: 1823.5, tall: 40000, panel: 240, overlap: 905 };
+
+  if (scenario in heights) document.body.style.height = heights[scenario] + "px";
+
+  if (scenario === "short" || scenario === "panel" || scenario === "overlap") {
+    document.querySelector("img").remove();
+  }
+
+  if (scenario === "short") document.querySelector("main").remove();
+
+  if (scenario === "panel") {
+    document.querySelector("section").style.cssText = "position:fixed;inset:0;width:100%;height:100%";
+  }
+
+  if (scenario === "growth") {
+    addEventListener("scroll", () => {
+      if (scrollY > 0) document.body.style.height = "2400px";
+    });
+  }
+
+  if (scenario === "shadow") {
+    document.querySelector("main").appendChild(document.createElement("div"))
+      .attachShadow({ mode: "open" }).innerHTML =
+      '<div style="position:fixed;top:40px;right:0;width:50px;height:20px;background:#712be3"></div>';
+  }
+
+  const ruler = document.querySelector("canvas");
+  ruler.height = Math.min(3000, Math.floor(document.body.getBoundingClientRect().height));
+  const ctx = ruler.getContext("2d");
+
+  for (let y = 0; y < ruler.height; y++) {
+    ctx.fillStyle = "rgb(" + [y * 73 % 251, y * 89 % 197, y * 47 % 149] + ")";
+    ctx.fillRect(0, y, 32, 1);
+  }
+</script>
