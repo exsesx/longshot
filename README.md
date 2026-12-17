@@ -1,6 +1,6 @@
 # Longshot
 
-Click the camera or press **Option + Shift + P** on macOS (**Alt + Shift + P** elsewhere). Keep the tab active while Longshot scrolls. A new tab opens with the full screenshot. Press **C** or **Y** to copy it, or **S** to save it.
+Click the camera or press **Option + Shift + S** on macOS (**Alt + Shift + S** elsewhere). Keep the tab active while Longshot scrolls. A new tab opens with the full screenshot. Press **C** or **Y** to copy it, or **S** to save it.
 
 ## Install
 

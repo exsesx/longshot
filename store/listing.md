@@ -8,7 +8,7 @@
 
 ## Description
 
-Capture a whole page as one PNG. Click the camera or press Alt + Shift + P (Option + Shift + P on Mac). Keep the tab active while Longshot scrolls. A preview opens in a new tab.
+Capture a whole page as one PNG. Click the camera or press Alt + Shift + S (Option + Shift + S on Mac). Keep the tab active while Longshot scrolls. A preview opens in a new tab.
 
 In a chat, Longshot expands the conversation and keeps the surrounding interface once. When several panels scroll, pick one with a number key or keep the visible area.
 
