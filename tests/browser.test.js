@@ -1860,8 +1860,12 @@ browserTest("failed copy, canceled share and expired preview never export or aut
   assert.equal(await tab.locator("#shot").getAttribute("src"), null);
 
   const closed = tab.waitForEvent("close", { timeout: 3000 });
+
   // Escape closes the preview on keydown, before Playwright can send keyup.
-  await tab.keyboard.down("Escape");
+  // On a slow runner the tab can close before the keydown itself is acknowledged.
+  await tab.keyboard.down("Escape").catch(error => {
+    if (!tab.isClosed()) throw error;
+  });
   await closed;
   await page.bringToFront();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "sentinel");
