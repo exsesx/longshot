@@ -345,7 +345,7 @@ test("offline capture keeps the source private and exports only the PNG", async 
   assert.doesNotMatch(await tab.title(), /private-fixture/);
   assert.equal(await tab.evaluate(() => window.shared), undefined);
 
-  await tab.keyboard.press("c");
+  await tab.keyboard.press("y");
   await tab.locator('#copy[data-state="success"]').waitFor({ timeout: 6000 });
   const download = tab.waitForEvent("download", { timeout: 5000 });
   await tab.keyboard.press("s");
@@ -1339,7 +1339,15 @@ test("pending actions lock only themselves and retain focus, contrast and layout
   await copy.focus();
   const initial = await appearance();
   const shareEnabled = await tab.locator("#share").isEnabled();
+
+  for (const key of ["Control+y", "Meta+y", "Shift+y", "Alt+y"]) {
+    await tab.keyboard.press(key);
+  }
+
+  assert.equal(await tab.evaluate(() => window.writes), 0);
+
   await tab.keyboard.press("c");
+  await tab.keyboard.press("y");
   await tab.keyboard.press("c");
   await tab.keyboard.press("Enter");
   await tab.locator('#copy[data-state="pending"]').waitFor({ timeout: 3000 });

@@ -450,7 +450,7 @@ document.addEventListener("keydown", event => {
   }
 
   const control = [...document.querySelectorAll<HTMLElement>("[aria-keyshortcuts]")].find(element =>
-    element.getAttribute("aria-keyshortcuts")?.split(" ")[0] === key
+    element.getAttribute("aria-keyshortcuts")?.split(" ").includes(key)
   );
 
   if (!control?.checkVisibility()) return;

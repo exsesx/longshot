@@ -1,6 +1,6 @@
 # Longshot
 
-Click the camera or press **Option + Shift + P** on macOS (**Alt + Shift + P** elsewhere). Keep the tab active while Longshot scrolls. A new tab opens with the full screenshot. Press **C** to copy it or **S** to save it.
+Click the camera or press **Option + Shift + P** on macOS (**Alt + Shift + P** elsewhere). Keep the tab active while Longshot scrolls. A new tab opens with the full screenshot. Press **C** or **Y** to copy it, or **S** to save it.
 
 ## Install
 
@@ -37,7 +37,7 @@ Longshot releases access when the capture finishes, fails or stops. You choose w
 
 | Key | Action |
 | --- | --- |
-| C | Copy the PNG to the clipboard. |
+| C or Y | Copy the PNG to the clipboard. Y works like yank in Neovim. |
 | S | Save the original PNG using the browser's download settings. |
 | O | Open the PNG by itself in a browser tab. |
 | H | Open the system share sheet. Share appears only when the browser can share the PNG. |
@@ -66,6 +66,8 @@ Use **Save** for the full-resolution PNG. Above 64 million pixels or 32,767 pixe
 - [preview.ts](src/preview.ts) receives the capture once. For oversized pages [png.ts](src/png.ts) uses WebCodecs and the browser's compression stream to write PNG scanlines one tile at a time. See [capture research](RESEARCH.md).
 
 ## Privacy
+
+The [privacy policy](PRIVACY.md) covers what Longshot reads, what it keeps and where exported images go.
 
 | Permission | Purpose |
 | --- | --- |
@@ -110,6 +112,8 @@ To audit the preview, run `node tests/layout-shift.js before` and `node tests/la
 After building, run `node tests/preview-lab.js` and open `out/layout-shift/motion/lab.html` to try delayed actions, failures, retries, grayscale and expired captures. The lab uses generated images and simulates exports. It stays outside the extension package.
 
 ## Packaging
+
+See the [store listing and release checklist](store/listing.md) for the artwork, permission disclosures and first upload.
 
 `npm run package` uses the system `zip` command to write a versioned archive and SHA-256 checksum under `release/`. The [manual store workflow](.github/workflows/chrome-web-store.yml) uses the same [upload action](https://github.com/exsesx/chrome-web-store-action) as Alternate Tab and Helium New Tab. It defaults to status only. A future upload needs a Longshot store item, `CWS_EXTENSION_ID`, `CWS_PUBLISHER_ID` and the `CWS_SERVICE_ACCOUNT_JSON` secret. Building and testing locally require none of these.
 

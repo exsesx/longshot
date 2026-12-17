@@ -26,6 +26,9 @@
 button, label, kbd { user-select: none; }
 header img, #expired img, button svg, kbd { pointer-events: none; }
 
+/* Trim the 16 px store margin inside the 128 px icon. */
+header img, #expired img { object-view-box: inset(12.5%); }
+
 body {
   font: inherit;
   -webkit-font-smoothing: antialiased;
@@ -65,8 +68,14 @@ body:not([data-view="expired"]) #expired { display: none; }
 
 #expired h1 { margin: 0 0 8px; color: var(--ink); font-size: 26px; font-weight: 500; letter-spacing: -.035em; }
 #expired p { margin: 0; line-height: 1.5; text-wrap: pretty; }
-#leave { padding-inline-start: calc(var(--px) + var(--optical-edge)); }
-#leave kbd { width: auto; aspect-ratio: auto; padding: 5px 8px; border-radius: 1em; }
+
+#leave kbd {
+  align-self: stretch;
+  width: auto;
+  aspect-ratio: auto;
+  padding-inline: .667em;
+  border-radius: 1em;
+}
 
 aside, main, .backdrop {
   border-radius: 14px;
@@ -139,7 +148,8 @@ button {
   --py: .6875em;
   --px: 1em;
   --pill: calc(var(--py) + .5lh);
-  --optical-edge: calc(var(--pill) * (1 - pi / 4));
+  /* At a text edge, replace the space lost to the rounded corners. */
+  --text-inset: calc(var(--px) + var(--pill) * (1 - pi / 4));
   appearance: none;
   border: 0;
   font: inherit;
@@ -147,7 +157,7 @@ button {
   line-height: 1.375;
   letter-spacing: -.018em;
   border-radius: var(--pill);
-  padding: var(--py);
+  padding: var(--py) var(--text-inset);
   gap: max(var(--py), var(--px) - (1lh - 1cap) / 2);
   background: var(--control);
   color: var(--ink);
@@ -166,15 +176,21 @@ button svg {
   stroke-linejoin: round;
 }
 
-/* Both end caps use the button’s line height, even with a smaller key label. */
-fieldset button {
-  --success: #3dd68c;
+/* Match the inset around icons and shortcut keys to the vertical padding. */
+button:has(> kbd) { padding-inline-end: var(--py); }
+
+fieldset button, #panels button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 1lh;
   text-align: start;
 }
 
-fieldset button kbd { width: 100%; }
+fieldset button {
+  --success: #3dd68c;
+  padding-inline-start: var(--py);
+}
+
+fieldset button kbd, #panels button kbd { width: 100%; }
 
 button[aria-busy="true"], #panels[aria-busy="true"] button { cursor: progress; }
 
@@ -451,14 +467,13 @@ main.fit {
 
 @media (max-width: 590px) {
   kbd, fieldset svg { display: none; }
-  #leave { padding-inline-end: calc(var(--px) + var(--optical-edge)); }
+  #leave, fieldset button { padding-inline: var(--text-inset); }
   .feedback { grid-template-columns: minmax(0, 1fr); }
   button .success { color: var(--success); }
   button .error span::before { content: "↻ "; }
   fieldset button {
     --px: .25em;
     grid-template-columns: minmax(0, 1fr);
-    padding-inline: calc(var(--px) + var(--optical-edge));
     text-align: center;
   }
 }
@@ -555,21 +570,17 @@ main.fit {
 }
 
 #panels button {
-  --py: calc(22px - .5lh);
+  --py: max(.6875em, (44px - 1lh) / 2);
   inline-size: 100%;
-  min-block-size: 44px;
-  line-height: 22px;
-  gap: 8px;
-  padding-inline: calc(var(--px) + var(--optical-edge)) var(--py);
-  padding-block: 0;
+  line-height: 1.5;
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 #panels.compact button {
-  padding-inline-start: calc(var(--py) + var(--optical-edge));
-  gap: 4px;
+  --px: var(--py);
+  gap: .375em;
 }
 
 /* Both labels size the same track so the button stays still during a retry. */
@@ -577,20 +588,20 @@ main.fit {
 #panels button > span > span { grid-area: 1 / 1; text-align: start; }
 #panels button .trying, #panels button[aria-busy] .ready { visibility: hidden; opacity: 0; }
 #panels button[aria-busy] .trying { visibility: visible; opacity: 1; }
-#panels button kbd { display: grid; flex: none; }
+#panels button kbd { display: grid; }
 
 /* Three panes still fit in one row with the keys above the labels. */
 #panels.compact:has(> :nth-child(3)) {
   grid-auto-columns: minmax(68px, 1fr);
 
   button {
-    flex-direction: column-reverse;
-    justify-content: center;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1lh auto;
     padding: 9px 0;
     border-radius: 16px;
   }
 
-  button kbd { margin-inline: 0; }
+  button kbd { grid-row: 1; width: auto; height: 100%; margin-inline: auto; }
   button > span > span { text-align: center; }
 }
 

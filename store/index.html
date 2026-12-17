@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Longshot store artwork</title>
+  <link rel="stylesheet" href="graphite.css">
+</head>
+<body>
+  <main id="capture" class="poster">
+    <header><img src="../src/icons/longshot.svg" alt="">Longshot</header>
+    <h1>Full-page<br>screenshots.</h1>
+    <p>One PNG, processed<br>on your device.</p>
+    <div class="keys"><kbd>Alt</kbd><b>+</b><kbd>Shift</kbd><b>+</b><kbd>P</kbd></div>
+    <p class="platform">Option + Shift + P on Mac</p>
+    <div class="sample"><img src="../release/artwork/page.png" alt="Top of the Highlands sample"></div>
+    <div class="page">
+      <img src="../release/artwork/page.png" alt="Full Highlands screenshot">
+      <i></i><i></i><i></i><i></i>
+    </div>
+  </main>
+
+  <main id="copy" class="poster">
+    <header><img src="../src/icons/longshot.svg" alt="">Longshot</header>
+    <h1>Copy from<br>the preview.</h1>
+    <div class="keys"><kbd>C</kbd><b>or</b><kbd>Y</kbd></div>
+    <p>Press S to save the original.<br>Or drag the PNG into another app.</p>
+    <div class="detail"><img src="../release/artwork/copied.png" alt="Longshot after pressing Y"></div>
+  </main>
+
+  <main id="tile"><div class="keyboard"></div></main>
+
+  <main id="marquee">
+    <div class="keyboard"></div>
+    <div class="wordmark">
+      <h1>Longshot</h1>
+      <p>Full-page screenshots.<br>Right on your device.</p>
+    </div>
+  </main>
+
+  <script>
+    for (const board of document.querySelectorAll(".keyboard")) {
+      for (let i = 0; i < 25; i++) {
+        const cap = document.createElement("div");
+
+        if (i === 12) {
+          cap.className = "silver";
+          const mark = new Image();
+          mark.src = "../src/icons/longshot.svg";
+          cap.append(mark);
+        }
+
+        board.append(cap);
+      }
+    }
+  </script>
+</body>
+</html>
