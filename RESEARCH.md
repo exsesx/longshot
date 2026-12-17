@@ -29,7 +29,7 @@ The browser tests check each row against a color pattern, count one sidebar mark
 
 A Google Apps Script [HTML Service app runs in a sandboxed frame](https://developers.google.com/apps-script/guides/html/restrictions). Its top document can be one screen tall even when the app is long. Longshot checks the visible frame's bounds before changing the wrapper, then matches its window index path to a browser document ID. [Script results can arrive out of order](https://developer.chrome.com/docs/extensions/reference/api/scripting#handle-the-results). Only the selected document installs scroll handlers.
 
-[Anthropic documents a separate viewer host](https://code.claude.com/docs/en/artifacts#allowlist-the-viewer-domain). In a [public artifact](https://claude.ai/public/artifacts/478fd2c4-e37d-4f1e-8295-780d811b1859) the main page had no scroll range. A frame on `www.claudeusercontent.com` started 46.5 CSS pixels below the top. Its nested document was 16,354 CSS pixels tall in a 973 px viewport. A full-window test would have missed the outer frame.
+[Anthropic documents a separate viewer host](https://code.claude.com/docs/en/artifacts#allowlist-the-viewer-domain). In one public artifact we tested, the main page had no scroll range. A frame on `www.claudeusercontent.com` started 46.5 CSS pixels below the top. Its nested document was 16,354 CSS pixels tall in a 973 px viewport. A full-window test would have missed the outer frame.
 
 Longshot adds each frame's client offset to the selected document's scroll area. It checks the bounds against the original frame path before and after each screenshot. For inset documents the parent supplies the frame edges, which can fall between whole CSS pixels. The child supplies the scroll position. Inset frames use 32 CSS pixels of overlap to keep joins away from rounded corners. Ordinary pages keep the 8 px overlap.
 
@@ -39,7 +39,7 @@ The [activeTab grant](https://developer.chrome.com/docs/extensions/develop/conce
 
 ### Choices in the preview
 
-We chose the inline sidebar in the access layout comparison. It keeps the explanation next to **Allow & capture full page** and preserves the preview height on desktop. The original toast timed out and covered part of the screenshot. The banner used space above the screenshot, especially in short windows.
+The preview explains site access in an inline sidebar. It keeps the explanation next to **Allow & capture full page** and preserves the preview height on desktop. We also tried a toast and a banner. The toast timed out and covered part of the screenshot. The banner used space above the screenshot, especially in short windows.
 
 The same sidebar holds panel choices, blocked frame explanations and the resolution of oversized exports. The site details button shows the exact host and scope of access. Opening it never requests a permission. The numbered shortcuts activate the same 44 px buttons as a click. Copy and Save remain available for the visible area.
 

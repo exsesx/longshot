@@ -115,6 +115,6 @@ After building, run `bun tests/preview-lab.js` and open `out/layout-shift/motion
 
 See the [store listing and release checklist](store/listing.md) for the artwork, permission disclosures and first upload.
 
-`bun run package` uses the system `zip` command to write a versioned archive and SHA-256 checksum under `release/`. The [manual store workflow](.github/workflows/chrome-web-store.yml) uses the same [upload action](https://github.com/exsesx/chrome-web-store-action) as Alternate Tab and Helium New Tab. It defaults to status only. A future upload needs a Longshot store item, `CWS_EXTENSION_ID`, `CWS_PUBLISHER_ID` and the `CWS_SERVICE_ACCOUNT_JSON` secret. Building and testing locally require none of these.
+`bun run package` uses the system `zip` command to write a versioned archive and SHA-256 checksum under `release/`. The [manual store workflow](.github/workflows/chrome-web-store.yml) uses the same [upload action](https://github.com/exsesx/chrome-web-store-action) as Alternate Tab and Helium New Tab. It defaults to status only. It reads the `CWS_EXTENSION_ID` and `CWS_PUBLISHER_ID` variables and the `CWS_SERVICE_ACCOUNT_JSON` secret from the `chrome-web-store` environment. Building and testing locally require none of these.
 
 [MIT license](LICENSE)
