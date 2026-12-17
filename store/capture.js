@@ -115,6 +115,10 @@ try {
       const heading = document.createElement("h2");
       heading.style.cssText = "font-size:74px;padding:48px 40px";
       heading.textContent = index ? "Last light" : "Blue hour";
+
+      // Anchor both crops at the sun's position in atlas.html.
+      landscape.style.cssText = "aspect-ratio:2/1;object-fit:cover;object-position:71% 25.6%";
+
       const caption = document.createElement("p");
       caption.style.cssText = "padding:42px;font-size:32px;line-height:1.32";
       caption.textContent = text[index ? text.length - 1 : 0].textContent;

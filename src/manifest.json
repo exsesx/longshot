@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Longshot",
-  "version": "0.8.1",
+  "version": "1.0.0",
   "minimum_chrome_version": "157",
   "description": "Take full-page screenshots on your device. Preview, copy, save or open the PNG without uploading it.",
   "icons": {
