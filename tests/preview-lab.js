@@ -1,8 +1,5 @@
 // Dev-only preview of the built UI. No extension permissions, clipboard writes or file dialogs.
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
-
 const output = "out/layout-shift/motion";
-mkdirSync(output, { recursive: true });
 
 function fixtures() {
   const mode = new URLSearchParams(location.search).get("data") ?? "instant";
@@ -119,10 +116,14 @@ function fixtures() {
   window.close = () => { document.querySelector("nav").dataset.closed = "true"; };
 }
 
-const read = file => readFileSync("dist/" + file, "utf8");
-const icon = file => "data:image/png;base64," + readFileSync("dist/" + file).toString("base64");
-const notice = read("notice.js").replace('"icons/48.png"', () => JSON.stringify(icon("icons/48.png")));
-const script = read("preview.js")
+const read = file => Bun.file("dist/" + file).text();
+const icon = async size => "data:image/png;base64," + (await Bun.file(`dist/icons/${size}.png`).bytes()).toBase64();
+const [page, preview, notices, css, noticeCSS, favicon, mark, logo] = await Promise.all([
+  read("preview.html"), read("preview.js"), read("notice.js"), read("preview.css"), read("notice.css"),
+  icon(32), icon(48), icon(128),
+]);
+const notice = notices.replace('"icons/48.png"', JSON.stringify(mark));
+const script = preview
   .replace('import { originalPNG } from "./png.js";', "")
   .replace('import { dismissNotice, readingTimer, showNotice } from "./notice.js";', () => notice);
 const toggle = `
@@ -139,12 +140,12 @@ const toggle = `
     nav[data-closed]::before { content:"Close requested"; position:absolute; bottom:100%; background:#333; color:white; padding:4px 8px; }
   </style>`;
 
-const html = read("preview.html")
-  .replace('href="icons/32.png"', `href="${icon("icons/32.png")}"`)
-  .replaceAll('src="icons/128.png"', `src="${icon("icons/128.png")}"`)
-  .replace('<link rel="stylesheet" href="preview.css">', () => `<style>${read("preview.css")}</style>`)
-  .replace('<link rel="stylesheet" href="notice.css">', () => `<style>${read("notice.css")}</style>`)
+const html = page
+  .replace('href="icons/32.png"', `href="${favicon}"`)
+  .replaceAll('src="icons/128.png"', `src="${logo}"`)
+  .replace('<link rel="stylesheet" href="preview.css">', () => `<style>${css}</style>`)
+  .replace('<link rel="stylesheet" href="notice.css">', () => `<style>${noticeCSS}</style>`)
   .replace('<script type="module" src="preview.js"></script>', "")
   .replace("</body>", () => `${toggle}<script>(${fixtures.toString()})();</script><script type="module">${script}</script></body>`);
 
-writeFileSync(`${output}/lab.html`, html);
+await Bun.write(`${output}/lab.html`, html);

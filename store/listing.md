@@ -79,14 +79,14 @@ Use the following images in order from `release/`. The extension icon is `src/ic
 To regenerate the images, use the project's Playwright Chromium, ImageMagick 7 and the Geist font. Run these commands from the repository root. The capture script serves the illustrated example inside a disposable browser profile with external requests blocked.
 
 ```sh
-npm run package
-node store/capture.js
-node store/render.js
+bun run package
+bun store/capture.js
+bun store/render.js
 ```
 
 ## Release checklist
 
-- Run `npm ci --ignore-scripts`, `npm test` and `npm run package`. Verify the SHA-256 checksum in `release/`. Load the extracted ZIP and check the physical capture shortcut, native permission dialog, paste and drag on desktop.
+- Run `bun install --frozen-lockfile --ignore-scripts`, `bun run test` and `bun run package`. Verify the SHA-256 checksum in `release/`. Load the extracted ZIP and check the physical capture shortcut, native permission dialog, paste and drag on desktop.
 - Make the privacy policy publicly readable and link it from the project homepage. Enter its public URL in the dashboard and verify the support contact.
 - For the first release, [create the item](https://developer.chrome.com/docs/webstore/publish) with the versioned extension ZIP only. Add the listing, images and disclosures separately. Review the saved draft before submission.
 - For updates, configure the `chrome-web-store` GitHub environment, `CWS_EXTENSION_ID`, `CWS_PUBLISHER_ID` and the `CWS_SERVICE_ACCOUNT_JSON` secret. The manual workflow defaults to a status check. Use `status_only=false` and `publish=false` for a draft upload. An optional tag must match the packaged version with a leading `v`.

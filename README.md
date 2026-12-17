@@ -4,11 +4,11 @@ Click the camera or press **Option + Shift + P** on macOS (**Alt + Shift + P** e
 
 ## Install
 
-Use Helium or another Chromium 157+ browser, Node.js 26 and npm.
+Use Helium or another Chromium 157+ browser and Bun 1.4.5.
 
 ```sh
-npm install
-npm run build
+bun install --frozen-lockfile --ignore-scripts
+bun run build
 ```
 
 Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/`. Pin the extension to see its badge. Change the shortcut at `chrome://extensions/shortcuts` if it conflicts.
@@ -97,24 +97,24 @@ Two things can still cause network activity outside Longshot.
 
 ## Development
 
-`npm run dev` watches `src/` and rebuilds the unminified extension. Reload it in `chrome://extensions` after changes. The SVG is the editable icon source. Only PNG icons ship.
+`bun run build` type-checks with `bun check` and uses Bun’s transpiler to emit browser modules. `bun run dev` watches `src/` and rebuilds the unminified extension. Reload it in `chrome://extensions` after changes. The SVG is the editable icon source. Only PNG icons ship.
 
-`npm test` builds and launches the extension in disposable headless profiles. It uses Helium on macOS when installed or Playwright's Chrome for Testing. To install the latter, run `npx playwright-core install --no-shell chromium`. Set `CHROMIUM_PATH` to select a compatible executable.
+`bun run test` builds the extension and runs two browser tests at a time in disposable headless profiles. Use `bun test` for a sequential run. The suite uses Helium on macOS when installed or Playwright's Chrome for Testing. To install the latter, run `bun x --bun --no-install playwright-core install --no-shell chromium`. Set `CHROMIUM_PATH` to select a compatible executable.
 
 The [document fixture](tests/fixture.html) and [chat fixture](tests/chat.html) exercise pixel alignment, scaling, sticky and fixed content, animation, lazy images, open shadow DOM, nested and reversed scrolling, bottom-locked threads, growth and oversized pages. The test harness uses browser automation to invoke the real toolbar action and grants clipboard read access only to the loopback fixture. It checks the resulting PNG, cleanup, cancellation, network requests and worker storage. The extension has no automation or clipboard-read permission.
 
-To recheck privacy against an existing build, run `node --test --test-name-pattern='privacy boundary|connect-src|offline capture|page-initiated' tests/browser.test.js`. The tests use a local server, verify that both extension contexts reject a test connection, and exercise capture and export offline. Share uses a simulated receiver. The fixture also loads an image on scroll to verify the request monitor can identify traffic from the page.
+To run just the privacy checks, use `bun test -t 'privacy boundary|connect-src|offline capture|page-initiated' tests/browser.test.js`. The tests use a local server, verify that both extension contexts reject a test connection, and exercise capture and export offline. Share uses a simulated receiver. The fixture also loads an image on scroll to verify the request monitor can identify traffic from the page.
 
 The suite covers 1×, 1.25× and 2× scaling and browser zoom from 80% to 200%. It checks shortcut registration, invokes the toolbar action through automation and reads the headless browser clipboard. The Apps Script and Claude tests intercept all fixture requests locally and simulate the permission decision. Test the native permission dialog, physical keystrokes, desktop paste and the system share sheet separately.
 
-To audit the preview, run `node tests/layout-shift.js before` and `node tests/layout-shift.js after` against the corresponding builds. The harness requires Playwright's Chromium and FFmpeg (`npx playwright-core install --no-shell chromium ffmpeg`). It serves the built preview on loopback with delayed test data, records the 390 px and 1440 px layouts and writes reports and videos under `out/layout-shift/`.
+To audit the preview, run `bun tests/layout-shift.js before` and `bun tests/layout-shift.js after` against the corresponding builds. The harness requires Playwright's Chromium and FFmpeg (`bun x --bun --no-install playwright-core install --no-shell chromium ffmpeg`). It serves the built preview on loopback with delayed test data, records the 390 px and 1440 px layouts and writes reports and videos under `out/layout-shift/`.
 
-After building, run `node tests/preview-lab.js` and open `out/layout-shift/motion/lab.html` to try delayed actions, failures, retries, grayscale and expired captures. The lab uses generated images and simulates exports. It stays outside the extension package.
+After building, run `bun tests/preview-lab.js` and open `out/layout-shift/motion/lab.html` to try delayed actions, failures, retries, grayscale and expired captures. The lab uses generated images and simulates exports. It stays outside the extension package.
 
 ## Packaging
 
 See the [store listing and release checklist](store/listing.md) for the artwork, permission disclosures and first upload.
 
-`npm run package` uses the system `zip` command to write a versioned archive and SHA-256 checksum under `release/`. The [manual store workflow](.github/workflows/chrome-web-store.yml) uses the same [upload action](https://github.com/exsesx/chrome-web-store-action) as Alternate Tab and Helium New Tab. It defaults to status only. A future upload needs a Longshot store item, `CWS_EXTENSION_ID`, `CWS_PUBLISHER_ID` and the `CWS_SERVICE_ACCOUNT_JSON` secret. Building and testing locally require none of these.
+`bun run package` uses the system `zip` command to write a versioned archive and SHA-256 checksum under `release/`. The [manual store workflow](.github/workflows/chrome-web-store.yml) uses the same [upload action](https://github.com/exsesx/chrome-web-store-action) as Alternate Tab and Helium New Tab. It defaults to status only. A future upload needs a Longshot store item, `CWS_EXTENSION_ID`, `CWS_PUBLISHER_ID` and the `CWS_SERVICE_ACCOUNT_JSON` secret. Building and testing locally require none of these.
 
 [MIT license](LICENSE)

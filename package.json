@@ -5,14 +5,14 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "node --watch-path=src scripts/build.js",
-    "build": "node scripts/build.js",
-    "test": "npm run build && node --test tests/*.test.js",
-    "package": "npm run build && node scripts/package.js"
+    "dev": "bun scripts/dev.js",
+    "build": "bun scripts/build.js",
+    "test": "bun test --concurrent --max-concurrency=2",
+    "package": "bun run build && bun scripts/package.js"
   },
   "devDependencies": {
     "@types/chrome": "0.3.10",
-    "playwright-core": "1.66.0",
-    "typescript": "7.0.2"
-  }
+    "playwright-core": "1.66.0"
+  },
+  "packageManager": "bun@1.4.5"
 }

@@ -1,26 +1,20 @@
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import manifest from "../dist/manifest.json" with { type: "json" };
+import { $ } from "bun";
 
-const { version } = manifest;
+const { version, icons } = await Bun.file("dist/manifest.json").json();
 
-if (process.env.RELEASE_TAG && process.env.RELEASE_TAG !== `v${version}`) {
+if (Bun.env.RELEASE_TAG && Bun.env.RELEASE_TAG !== `v${version}`) {
   throw new Error("Release tag must match the manifest version.");
 }
 
 const files = [
   "manifest.json", "background.js", "page.js", "panel.js", "preview.html", "preview.css",
-  "preview.js", "notice.html", "notice.css", "notice.js", "png.js", "LICENSE", ...Object.values(manifest.icons),
+  "preview.js", "notice.html", "notice.css", "notice.js", "png.js", "LICENSE", ...Object.values(icons),
 ];
 const name = `longshot-${version}.zip`;
-const archive = resolve("release", name);
+const archive = `release/${name}`;
+const zip = await $`zip -X -q - ${files.sort()}`.cwd("dist").arrayBuffer();
+const hash = Bun.CryptoHasher.hash("sha256", zip, "hex");
 
-await mkdir("release", { recursive: true });
-await rm(archive, { force: true });
-execFileSync("zip", ["-X", "-q", archive, ...files.sort()], { cwd: "dist" });
-
-const hash = createHash("sha256").update(await readFile(archive)).digest("hex");
-await writeFile(`${archive}.sha256`, `${hash}  ${name}\n`);
-console.log(`Packaged release/${name}`);
+await Bun.write(archive, zip);
+await Bun.write(`${archive}.sha256`, `${hash}  ${name}\n`);
+console.log(`Packaged ${archive}`);

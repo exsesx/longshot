@@ -1,18 +1,35 @@
-import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, rm } from "node:fs/promises";
-import manifest from "../src/manifest.json" with { type: "json" };
-import pkg from "../package.json" with { type: "json" };
+import { $ } from "bun";
+import { rm } from "node:fs/promises";
+import manifest from "../src/manifest.json";
+import pkg from "../package.json";
 
 if (manifest.version !== pkg.version) {
   throw new Error("The manifest and package versions must match.");
 }
 
-await rm("dist", { recursive: true, force: true });
-execFileSync("tsc", ["--pretty", "false"], { stdio: "inherit" });
-await mkdir("dist/icons", { recursive: true });
+const check = await $`bun check --no-pretty`.nothrow();
+if (check.exitCode) process.exit(check.exitCode);
 
-for (const file of ["manifest.json", "preview.html", "preview.css", "notice.html", "notice.css", ...Object.values(manifest.icons)]) {
-  await copyFile(`src/${file}`, `dist/${file}`);
+await rm("dist", { recursive: true, force: true });
+
+const transpiler = new Bun.Transpiler({ loader: "ts", target: "browser" });
+const modules = [...new Bun.Glob("*.ts").scanSync("src")];
+const assets = ["manifest.json", "preview.html", "preview.css", "notice.html", "notice.css", ...Object.values(manifest.icons)];
+
+async function compile(file) {
+  const source = await Bun.file(`src/${file}`).text();
+  const js = await transpiler.transform(source);
+  await Bun.write(`dist/${file.replace(/\.ts$/, ".js")}`, js);
 }
 
-await copyFile("LICENSE", "dist/LICENSE");
+// File cloning on macOS triggers change events on the watched source files.
+async function copy(file) {
+  const contents = await Bun.file(`src/${file}`).bytes();
+  await Bun.write(`dist/${file}`, contents);
+}
+
+await Promise.all([
+  ...modules.map(compile),
+  ...assets.map(copy),
+  Bun.write("dist/LICENSE", Bun.file("LICENSE")),
+]);

@@ -1,6 +1,5 @@
 import { chromium } from "playwright-core";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { savePNG } from "./screenshot.js";
 
 const outputs = [
   ["capture", "screenshot", 1280, 800],
@@ -10,13 +9,13 @@ const outputs = [
 ];
 
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH ?? chromium.executablePath(),
+  executablePath: Bun.env.CHROMIUM_PATH ?? chromium.executablePath(),
   args: ["--force-color-profile=srgb", "--allow-file-access-from-files"],
 });
 
 try {
   const page = await browser.newPage({ deviceScaleFactor: 3 });
-  const url = pathToFileURL("store/index.html");
+  const url = new URL("./index.html", import.meta.url);
 
   for (const [id, name, width, height] of outputs) {
     await page.setViewportSize({ width, height });
@@ -27,12 +26,7 @@ try {
       await Promise.all([...document.images].map(image => image.decode()));
     });
 
-    const size = width + "x" + height;
-    const dest = "release/store-" + name + "-" + size + ".png";
-    const input = await page.screenshot();
-
-    execFileSync("magick", ["png:-", "-resize", size, "-depth", "8", "-strip", "PNG24:" + dest], { input });
-    console.log(dest);
+    await savePNG(page, name, width, height);
   }
 } finally {
   await browser.close();

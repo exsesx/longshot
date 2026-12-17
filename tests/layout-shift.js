@@ -1,33 +1,25 @@
-// Run after a build with node tests/layout-shift.js before (or after).
+// Run after a build with bun tests/layout-shift.js before (or after).
 // Serve only packaged preview assets on loopback so CDP can throttle them.
 // Simulate the worker and native I/O, including a delayed clipboard response.
-import { createServer } from "node:http";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { extname } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 
-const label = process.argv[2];
+const label = Bun.argv[2];
 if (!/^[\w-]+$/.test(label ?? "")) throw new Error("Provide a run label");
 
 const root = `out/layout-shift/${label}`;
-await mkdir(root, { recursive: true });
+const server = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request) {
+    const { pathname } = new URL(request.url);
 
-const server = createServer(async (req, res) => {
-  const name = req.url.split("?")[0];
-  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png" };
+    if (!/^\/((preview|notice)\.(html|css|js)|png\.js|icons\/\d+\.png)$/.test(pathname)) {
+      return new Response(null, { status: 404 });
+    }
 
-  if (!/^\/((preview|notice)\.(html|css|js)|png\.js|icons\/\d+\.png)$/.test(name)) {
-    res.writeHead(404).end();
-
-    return;
-  }
-
-  res.setHeader("Content-Type", types[extname(name)]);
-  res.setHeader("Cache-Control", "no-store");
-  res.end(await readFile("dist" + name));
+    return new Response(Bun.file("dist" + pathname), { headers: { "Cache-Control": "no-store" } });
+  },
 });
-await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 
 function observe({ variant, sample }) {
   window.shifts = [];
@@ -135,10 +127,10 @@ async function record(browser, width, variant, sample) {
   if (mobile) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
 
   await page.addInitScript(observe, { variant, sample });
-  await page.goto(`http://127.0.0.1:${server.address().port}/preview.html?${variant}`);
+  await page.goto(`${server.url.origin}/preview.html?${variant}`);
   const settle = async () => {
     await page.waitForLoadState("networkidle");
-    await delay(3000);
+    await Bun.sleep(3000);
   };
   await settle();
 
@@ -160,7 +152,7 @@ async function record(browser, width, variant, sample) {
       if (mobile) await control.tap();
       else await control.click();
 
-      await delay(action === "copy" ? 1300 : 550);
+      await Bun.sleep(action === "copy" ? 1300 : 550);
     }
 
     await page.locator("main").evaluate(el => { el.scrollTop = el.scrollHeight; });
@@ -172,7 +164,7 @@ async function record(browser, width, variant, sample) {
   await context.close();
   await video.saveAs(`${root}/${id}.webm`);
   await video.delete();
-  await writeFile(`${root}/${id}.json`, JSON.stringify(shifts, null, 2));
+  await Bun.write(`${root}/${id}.json`, JSON.stringify(shifts, null, 2));
 
   return { id, shifts };
 }
@@ -245,9 +237,9 @@ try {
     runs.push(...await Promise.all([390, 1440].map(width => record(browser, width, variant, png))));
   }
 
-  await writeFile(`${root}/report.md`, report(runs));
+  await Bun.write(`${root}/report.md`, report(runs));
   console.log(report(runs).split("\n").slice(4, 6 + runs.length).join("\n"));
 } finally {
   await browser.close();
-  server.close();
+  await server.stop(true);
 }

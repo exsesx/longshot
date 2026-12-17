@@ -1,38 +1,45 @@
+import "../scripts/build.js";
+import { setDefaultTimeout, test } from "bun:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createServer } from "node:http";
-import { resolve } from "node:path";
-import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 
-const helium = "/Applications/Helium.app/Contents/MacOS/Helium";
-const executablePath = process.env.CHROMIUM_PATH ?? (existsSync(helium) ? helium : chromium.executablePath());
-const extension = resolve("dist");
+setDefaultTimeout(60000);
 
-async function launch(t, {
+const helium = "/Applications/Helium.app/Contents/MacOS/Helium";
+const executablePath = Bun.env.CHROMIUM_PATH ?? (await Bun.file(helium).exists() ? helium : chromium.executablePath());
+const extension = Bun.fileURLToPath(new URL("../dist", import.meta.url));
+
+function browserTest(name, run) {
+  test(name, async () => {
+    await using cleanup = new AsyncDisposableStack();
+    await run(cleanup);
+  });
+}
+
+async function launch(cleanup, {
   dpr = 1, viewport = { width: 640, height: 450 }, profile = "", documents = new Map(),
 } = {}) {
   const received = [];
-  const server = createServer((req, res) => {
-    received.push([req.method, req.url]);
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { pathname, search } = new URL(request.url);
+      received.push([request.method, pathname + search]);
 
-    if (req.url === "/slow.svg") {
-      res.setHeader("Content-Type", "image/svg+xml");
-      setTimeout(() => res.end(readFileSync("tests/lazy.svg")), 800);
+      if (pathname === "/slow.svg") await Bun.sleep(800);
 
-      return;
-    }
+      if (pathname === "/slow.svg" || pathname === "/lazy.svg") {
+        return new Response(Bun.file("tests/lazy.svg"));
+      }
 
-    const svg = req.url === "/lazy.svg";
-    res.setHeader("Content-Type", svg ? "image/svg+xml" : "text/html");
-    const fixture = req.url.startsWith("/chat?") ? "tests/chat.html" : "tests/fixture.html";
-    res.end(readFileSync(svg ? "tests/lazy.svg" : fixture));
+      return new Response(Bun.file(pathname === "/chat" ? "tests/chat.html" : "tests/fixture.html"));
+    },
   });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  cleanup.defer(() => server.stop(true));
+  const { origin } = server.url;
 
   const context = await chromium.launchPersistentContext(profile, {
     executablePath,
@@ -48,7 +55,7 @@ async function launch(t, {
       "--disable-extensions-except=" + extension,
     ],
   });
-  t.after(() => context.close());
+  cleanup.defer(() => context.close());
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
 
   const page = context.pages()[0];
@@ -76,7 +83,7 @@ async function launch(t, {
     return socket.close();
   });
 
-  t.after(() => {
+  cleanup.defer(() => {
     const unexpected = network.filter(request => {
       if (request.method() !== "GET" || request.serviceWorker()) return true;
       if (documents.has(request.url())) return request.resourceType() !== "document";
@@ -95,7 +102,7 @@ async function launch(t, {
   const browser = await context.browser().newBrowserCDPSession();
 
   // A fresh Helium profile can reload its initial tab during first-run setup.
-  if (executablePath === helium) await delay(2300);
+  if (executablePath === helium) await Bun.sleep(2300);
 
   async function open(scenario, path = "/") {
     const url = origin + path + "?" + scenario;
@@ -134,7 +141,7 @@ async function launch(t, {
         if (tab) return { ...result, tab };
       }
 
-      await delay(50);
+      await Bun.sleep(50);
     }
 
     assert.fail("Timed out waiting for badge " + JSON.stringify(await status()));
@@ -165,6 +172,10 @@ async function checkStyles(page) {
   );
 
   assert.deepEqual(changes, []);
+}
+
+async function readPNGFile(download) {
+  return Buffer.from(await Bun.file(await download.path()).arrayBuffer());
 }
 
 async function readPNG(page, rulerX = 10) {
@@ -202,8 +213,8 @@ function near(pixel, color) {
 }
 
 for (const [scenario, dpr] of [["long", 1], ["shadow", 2], ["fractional", 1.25], ["overlap", 1]]) {
-  test(`copy ${scenario} at ${dpr}x`, async t => {
-    const { page, open, trigger, copy } = await launch(t, { dpr });
+  browserTest(`copy ${scenario} at ${dpr}x`, async cleanup => {
+    const { page, open, trigger, copy } = await launch(cleanup, { dpr });
     await open(scenario);
     const before = await page.evaluate(() => {
       scrollTo({ top: 301, behavior: "instant" });
@@ -244,8 +255,8 @@ for (const [scenario, dpr] of [["long", 1], ["shadow", 2], ["fractional", 1.25],
   });
 }
 
-test("short page, shortcut, transient badge and privacy boundary", async t => {
-  const { worker, page, open, trigger, waitForBadge, copy } = await launch(t);
+browserTest("short page, shortcut, transient badge and privacy boundary", async cleanup => {
+  const { worker, page, open, trigger, waitForBadge, copy } = await launch(cleanup);
   await open("short");
   const details = await worker.evaluate(async () => ({
     commands: await chrome.commands.getAll(),
@@ -279,8 +290,8 @@ test("short page, shortcut, transient badge and privacy boundary", async t => {
   ]), [[], [], []]);
 });
 
-test("the preview and worker enforce connect-src even for an active local site", async t => {
-  const { worker, page, open, trigger, preview, received } = await launch(t);
+browserTest("the preview and worker enforce connect-src even for an active local site", async cleanup => {
+  const { worker, page, open, trigger, preview, received } = await launch(cleanup);
   await open("short");
   await trigger();
   const tab = await preview();
@@ -311,8 +322,8 @@ test("the preview and worker enforce connect-src even for an active local site",
   assert.ok(!received.some(([, path]) => path === "/connection-check"));
 });
 
-test("offline capture keeps the source private and exports only the PNG", async t => {
-  const { context, page, open, trigger, preview, network, received } = await launch(t, { viewport: null });
+browserTest("offline capture keeps the source private and exports only the PNG", async cleanup => {
+  const { context, page, open, trigger, preview, network, received } = await launch(cleanup, { viewport: null });
   await open("short");
   await page.evaluate(() => {
     document.title = "private-fixture-title";
@@ -350,7 +361,7 @@ test("offline capture keeps the source private and exports only the PNG", async 
   const download = tab.waitForEvent("download", { timeout: 5000 });
   await tab.keyboard.press("s");
   const file = await download;
-  const png = readFileSync(await file.path());
+  const png = await readPNGFile(file);
   assert.match(file.suggestedFilename(), /^Longshot-[\dT-]+\.png$/);
   assert.equal(png.readUInt32BE(20), 1800);
   assert.equal(png.includes("private-fixture"), false);
@@ -413,8 +424,8 @@ for (const [mode, dpr] of [
   ["chat", 1], ["chat", 1.25], ["sticky", 2], ["overlay", 1], ["divider", 1],
   ["pinned", 1], ["locked-panel", 1], ["reverse", 1], ["open-shadow", 1],
 ]) {
-  test(`captures the conversation with one interface in the ${mode} layout at ${dpr}x`, async t => {
-    const { page, open, trigger, copy, network } = await launch(t, { dpr, viewport: { width: 960, height: 660 } });
+  browserTest(`captures the conversation with one interface in the ${mode} layout at ${dpr}x`, async cleanup => {
+    const { page, open, trigger, copy, network } = await launch(cleanup, { dpr, viewport: { width: 960, height: 660 } });
     await open(mode, "/chat");
     const before = await chatState(page);
 
@@ -444,8 +455,8 @@ for (const [mode, dpr] of [
   });
 }
 
-test("a growing panel falls back to the restored viewport with a persistent label", async t => {
-  const { page, open, trigger, preview } = await launch(t);
+browserTest("a growing panel falls back to the restored viewport with a persistent label", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup);
   await open("chat", "/chat");
   const before = await chatState(page);
   await page.evaluate(async () => {
@@ -480,8 +491,8 @@ test("a growing panel falls back to the restored viewport with a persistent labe
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "sentinel");
 });
 
-test("a full-window scroll panel is captured from top to bottom", async t => {
-  const { page, open, trigger, copy } = await launch(t);
+browserTest("a full-window scroll panel is captured from top to bottom", async cleanup => {
+  const { page, open, trigger, copy } = await launch(cleanup);
   await open("panel");
   await trigger();
   await copy();
@@ -492,8 +503,8 @@ test("a full-window scroll panel is captured from top to bottom", async t => {
   assert.equal(await page.locator("section").evaluate(el => el.scrollTop), 0);
 });
 
-test("panel framing rounds the total height once at fractional browser zoom", async t => {
-  const { page, worker, open, trigger, preview } = await launch(t, { viewport: null });
+browserTest("panel framing rounds the total height once at fractional browser zoom", async cleanup => {
+  const { page, worker, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("chat", "/chat");
   const width = (await page.screenshot()).readUInt32BE(16);
 
@@ -512,8 +523,8 @@ test("panel framing rounds the total height once at fractional browser zoom", as
   }
 });
 
-test("switching tabs during a panel capture restores the draft without a fallback capture", async t => {
-  const { context, page, open, trigger, waitForBadge } = await launch(t, { viewport: null });
+browserTest("switching tabs during a panel capture restores the draft without a fallback capture", async cleanup => {
+  const { context, page, open, trigger, waitForBadge } = await launch(cleanup, { viewport: null });
   await open("sticky", "/chat");
   const before = await chatState(page);
 
@@ -549,9 +560,9 @@ async function splitPanels(page, stacked = false) {
   }, stacked);
 }
 
-test("ambiguous panels offer an immediate visible screenshot and a keyboard choice", async t => {
+browserTest("ambiguous panels offer an immediate visible screenshot and a keyboard choice", async cleanup => {
   // Helium restores the native capture surface when switching back from the preview.
-  const { page, open, trigger, preview } = await launch(t, { viewport: null });
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("split");
   await splitPanels(page);
   const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
@@ -586,8 +597,8 @@ test("ambiguous panels offer an immediate visible screenshot and a keyboard choi
   assert.deepEqual(await page.locator("section").evaluateAll(elements => elements.map(el => el.scrollTop)), [201, 201]);
 });
 
-test("three panels follow screen order and keep the third shortcut", async t => {
-  const { page, open, trigger, preview } = await launch(t, { viewport: null });
+browserTest("three panels follow screen order and keep the third shortcut", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("short");
   await page.evaluate(() => {
     document.body.style.cssText = "height:100vh; display:flex; flex-direction:row-reverse";
@@ -618,8 +629,8 @@ test("three panels follow screen order and keep the third shortcut", async t => 
   assert.match(await full.locator("#dimensions").textContent(), / × 1790$/);
 });
 
-test("choosing a panel inside an inset frame keeps both sets of margins", async t => {
-  const { page, open, trigger, preview } = await launch(t, { viewport: null });
+browserTest("choosing a panel inside an inset frame keeps both sets of margins", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("short");
   await page.evaluate(() => {
     const frame = document.createElement("iframe");
@@ -655,8 +666,8 @@ test("choosing a panel inside an inset frame keeps both sets of margins", async 
   assert.equal(await inner.locator("section").last().evaluate(pane => pane.scrollTop), 90);
 });
 
-test("the focused pane breaks a tie without prompting", async t => {
-  const { page, open, trigger, preview } = await launch(t);
+browserTest("the focused pane breaks a tie without prompting", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup);
   await open("split");
   await splitPanels(page);
   await page.locator("section").first().focus();
@@ -668,8 +679,8 @@ test("the focused pane breaks a tie without prompting", async t => {
   assert.equal(await full.locator("#panels").isVisible(), false);
 });
 
-test("choosing a stacked panel keeps its neighbor once and the controls steady", async t => {
-  const { page, open, trigger, preview } = await launch(t, { viewport: null });
+browserTest("choosing a stacked panel keeps its neighbor once and the controls steady", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("split");
   await splitPanels(page, true);
   const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
@@ -698,8 +709,8 @@ test("choosing a stacked panel keeps its neighbor once and the controls steady",
   assert.ok(near(await previewPixel(full, 80, boundary + 1876), 0x444444));
 });
 
-test("growing documents report a capture error without overwriting the clipboard", async t => {
-  const { worker, page, open, trigger, waitForBadge } = await launch(t);
+browserTest("growing documents report a capture error without overwriting the clipboard", async cleanup => {
+  const { worker, page, open, trigger, waitForBadge } = await launch(cleanup);
 
   await open("growth");
   await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
@@ -725,8 +736,8 @@ test("growing documents report a capture error without overwriting the clipboard
   await checkStyles(page);
 });
 
-test("heading updates keep the capture running, changing the page stops it", async t => {
-  const { page, open, trigger, preview, waitForBadge } = await launch(t, { viewport: null });
+browserTest("heading updates keep the capture running, changing the page stops it", async cleanup => {
+  const { page, open, trigger, preview, waitForBadge } = await launch(cleanup, { viewport: null });
   await open("long");
   const width = await page.evaluate(() => innerWidth);
 
@@ -752,8 +763,8 @@ test("heading updates keep the capture running, changing the page stops it", asy
   assert.equal(await page.evaluate(() => scrollY), 0);
 });
 
-test("duplicate invocation, switching tabs, navigation, closure and retry", async t => {
-  const { context, page, worker, open, trigger, waitForBadge, copy } = await launch(t, { viewport: null });
+browserTest("duplicate invocation, switching tabs, navigation, closure and retry", async cleanup => {
+  const { context, page, worker, open, trigger, waitForBadge, copy } = await launch(cleanup, { viewport: null });
   await open("long");
   await page.evaluate(() => scrollTo({ top: 270, behavior: "instant" }));
   await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
@@ -789,8 +800,8 @@ test("duplicate invocation, switching tabs, navigation, closure and retry", asyn
 });
 
 for (const scale of [1, 2]) {
-  test(`browser zoom on a native ${scale}x viewport`, async t => {
-    const { page, worker, open, trigger, copy } = await launch(t, { viewport: null, dpr: scale });
+  browserTest(`browser zoom on a native ${scale}x viewport`, async cleanup => {
+    const { page, worker, open, trigger, copy } = await launch(cleanup, { viewport: null, dpr: scale });
     await open("long");
 
     // The physical viewport stays the same even when innerWidth is rounded in CSS pixels.
@@ -813,10 +824,10 @@ for (const scale of [1, 2]) {
   });
 }
 
-test("follows nested full-window frames, keeps every row and restores the inner scroll", async t => {
-  const { page, open, trigger, copy } = await launch(t, { dpr: 2 });
+browserTest("follows nested full-window frames, keeps every row and restores the inner scroll", async cleanup => {
+  const { page, open, trigger, copy } = await launch(cleanup, { dpr: 2 });
   await open("short");
-  const content = readFileSync("tests/fixture.html", "utf8").replace(/<img [^>]+>/, "");
+  const content = (await Bun.file("tests/fixture.html").text()).replace(/<img [^>]+>/, "");
 
   await page.evaluate(async html => {
     const wrapper = '<style>html,body,iframe{border:0;margin:0;width:100%;height:100%;overflow:hidden;display:block}</style>';
@@ -858,8 +869,8 @@ test("follows nested full-window frames, keeps every row and restores the inner 
   await checkStyles(page);
 });
 
-test("full-window frames survive fractional viewport and end-of-page rounding", async t => {
-  const { page, worker, open, trigger, preview } = await launch(t, { viewport: null });
+browserTest("full-window frames survive fractional viewport and end-of-page rounding", async cleanup => {
+  const { page, worker, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("short");
   await page.evaluate(() => {
     const frame = document.createElement("iframe");
@@ -888,10 +899,10 @@ test("full-window frames survive fractional viewport and end-of-page rounding", 
   }
 });
 
-test("a nested artifact keeps half-pixel frame insets and every row at 2x", async t => {
-  const { page, open, trigger, copy } = await launch(t, { dpr: 2 });
+browserTest("a nested artifact keeps half-pixel frame insets and every row at 2x", async cleanup => {
+  const { page, open, trigger, copy } = await launch(cleanup, { dpr: 2 });
   await open("short");
-  const content = readFileSync("tests/fixture.html", "utf8").replace(/<img [^>]+>/, "");
+  const content = (await Bun.file("tests/fixture.html").text()).replace(/<img [^>]+>/, "");
 
   // The public viewer has a fractional top bar and a second, full-size srcdoc frame.
   await page.evaluate(async html => {
@@ -934,7 +945,7 @@ test("a nested artifact keeps half-pixel frame insets and every row at 2x", asyn
   assert.equal(await inner.evaluate(() => scrollY), 283);
 });
 
-test("Apps Script asks on demand, keeps the preview on denial and releases the host after retry", async t => {
+browserTest("Apps Script asks on demand, keeps the preview on denial and releases the host after retry", async cleanup => {
   const app = "https://script.google.com/macros/s/fixture/exec";
   const origin = "https://n-longshot-temporary-website-fixture-multiple-lines-0lu-script.googleusercontent.com";
   const frame = origin + "/userCodeAppPanel?private=fixture";
@@ -946,7 +957,7 @@ test("Apps Script asks on demand, keeps the preview on denial and releases the h
     [frame, wrapper(origin + "/blank")],
     [origin + "/blank", "<!doctype html><main style='height:3473px'>Inner document</main>"],
   ]);
-  const { page, worker, trigger, preview } = await launch(t, { documents, viewport: null });
+  const { page, worker, trigger, preview } = await launch(cleanup, { documents, viewport: null });
   await page.goto(app);
   await page.bringToFront();
   const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
@@ -1037,7 +1048,7 @@ test("Apps Script asks on demand, keeps the preview on denial and releases the h
   assert.doesNotMatch(await full.locator("#format").textContent(), /Visible area/);
 });
 
-test("Claude asks for just the selected artifact, never for the chat or the visible image", async t => {
+browserTest("Claude asks for just the selected artifact, never for the chat or the visible image", async cleanup => {
   const app = "https://claude.ai/chat/fixture";
   const host = "www.claudeusercontent.com";
   const viewer = `https://${host}/viewer?private=fixture`;
@@ -1056,7 +1067,7 @@ test("Claude asks for just the selected artifact, never for the chat or the visi
     <iframe src="${viewer}" sandbox="allow-scripts allow-same-origin"></iframe><footer></footer>`],
     [viewer, artifact],
   ]);
-  const { page, worker, trigger, preview } = await launch(t, { documents, viewport: null });
+  const { page, worker, trigger, preview } = await launch(cleanup, { documents, viewport: null });
   await page.goto(app);
   await page.bringToFront();
   const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
@@ -1144,7 +1155,7 @@ test("Claude asks for just the selected artifact, never for the chat or the visi
   assert.ok(near(await previewPixel(full, width - 18, 2037), 0xeeb896));
 });
 
-test("unrelated apps and frame hosts never offer temporary access", async t => {
+browserTest("unrelated apps and frame hosts never offer temporary access", async cleanup => {
   const pairs = [
     ["https://script.google.com/macros/s/fixture/exec", "https://unrelated.googleusercontent.com/embed"],
     ["https://claude.ai/public/artifacts/fixture", "https://www.claudeusercontent.com.example/embed"],
@@ -1157,7 +1168,7 @@ test("unrelated apps and frame hosts never offer temporary access", async t => {
     documents.set(frame, "<!doctype html><main style='height:1400px'>Other embed</main>");
   }
 
-  const { page, trigger, preview } = await launch(t, { documents });
+  const { page, trigger, preview } = await launch(cleanup, { documents });
 
   for (const [app] of pairs) {
     await page.goto(app);
@@ -1174,8 +1185,8 @@ test("unrelated apps and frame hosts never offer temporary access", async t => {
   }
 });
 
-test("waits for a page-initiated image request and captures rendered iframe content", async t => {
-  const { page, open, trigger, copy, network } = await launch(t);
+browserTest("waits for a page-initiated image request and captures rendered iframe content", async cleanup => {
+  const { page, open, trigger, copy, network } = await launch(cleanup);
   await open("long");
   await page.evaluate(() => {
     for (const [top, color, sandbox] of [[480, "#43b8fe", false], [560, "#106833", true]]) {
@@ -1205,8 +1216,8 @@ test("waits for a page-initiated image request and captures rendered iframe cont
   assert.equal(network.find(req => req.url().endsWith("/slow.svg")).frame(), page.mainFrame());
 });
 
-test("mid-capture failure restores the page and keeps error details private", async t => {
-  const { worker, page, open, trigger, waitForBadge } = await launch(t);
+browserTest("mid-capture failure restores the page and keeps error details private", async cleanup => {
+  const { worker, page, open, trigger, waitForBadge } = await launch(cleanup);
   await open("long");
   await page.evaluate(async () => {
     scrollTo({ top: 313, behavior: "instant" });
@@ -1240,8 +1251,8 @@ test("mid-capture failure restores the page and keeps error details private", as
   await checkStyles(page);
 });
 
-test("preview defaults to Fit page and remembers fit and auto-close for the next capture", async t => {
-  const { context, page, open, trigger, preview } = await launch(t, { viewport: null });
+browserTest("preview defaults to Fit page and remembers fit and auto-close for the next capture", async cleanup => {
+  const { context, page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("short");
   const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
   await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
@@ -1261,7 +1272,7 @@ test("preview defaults to Fit page and remembers fit and auto-close for the next
   await tab.keyboard.press("s");
   const file = await download;
   assert.match(file.suggestedFilename(), /^Longshot-.*\.png$/);
-  const data = readFileSync(await file.path());
+  const data = await readPNGFile(file);
   assert.equal(data.readUInt32BE(16), width);
   assert.equal(data.readUInt32BE(20), height);
   assert.equal(tab.isClosed(), false);
@@ -1301,7 +1312,7 @@ test("preview defaults to Fit page and remembers fit and auto-close for the next
   await third.keyboard.press("s");
   const savedFile = await downloadOnClose;
   await saved;
-  assert.equal(readFileSync(await savedFile.path()).readUInt32BE(20), height);
+  assert.equal((await readPNGFile(savedFile)).readUInt32BE(20), height);
 });
 
 // Measure the settled button without waiting for the spinning child or the export.
@@ -1311,8 +1322,8 @@ async function waitForPress(button) {
   });
 }
 
-test("pending actions lock only themselves and retain focus, contrast and layout", async t => {
-  const { open, trigger, preview } = await launch(t, { viewport: { width: 1100, height: 760 } });
+browserTest("pending actions lock only themselves and retain focus, contrast and layout", async cleanup => {
+  const { open, trigger, preview } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
   await open("short");
   await trigger();
   const tab = await preview();
@@ -1366,14 +1377,14 @@ test("pending actions lock only themselves and retain focus, contrast and layout
   const download = tab.waitForEvent("download", { timeout: 5000 });
   await tab.keyboard.press("s");
   await download;
-  await delay(450);
+  await Bun.sleep(450);
   assert.equal(tab.isClosed(), false);
   assert.equal(await tab.locator("#save").getAttribute("data-state"), "success");
   assert.equal(await copy.getAttribute("data-state"), "pending");
 
   await tab.evaluate(() => window.failCopy());
   await tab.locator('#copy[data-state="error"]').waitFor({ timeout: 3000 });
-  await delay(450);
+  await Bun.sleep(450);
   assert.equal(tab.isClosed(), false);
   assert.equal(await copy.isEnabled(), true);
   assert.equal(await copy.getAttribute("aria-label"), "Retry copy");
@@ -1387,7 +1398,7 @@ test("pending actions lock only themselves and retain focus, contrast and layout
 
   // Starting another action during the close delay keeps the preview alive.
   await tab.keyboard.press("c");
-  await delay(450);
+  await Bun.sleep(450);
   assert.equal(await tab.evaluate(() => window.writes), 3);
   assert.equal(await copy.getAttribute("data-state"), "pending");
   const closed = tab.waitForEvent("close", { timeout: 3000 });
@@ -1395,8 +1406,8 @@ test("pending actions lock only themselves and retain focus, contrast and layout
   await closed;
 });
 
-test("the icon and label change together and a shortcut during success skips idle", async t => {
-  const { open, trigger, preview } = await launch(t, { viewport: { width: 1100, height: 760 } });
+browserTest("the icon and label change together and a shortcut during success skips idle", async cleanup => {
+  const { open, trigger, preview } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
   await open("short");
   await trigger();
   const tab = await preview();
@@ -1418,7 +1429,7 @@ test("the icon and label change together and a shortcut during success skips idl
   assert.deepEqual(await bounds(), initial);
 
   // Let the spinner finish its minimum reading time before sampling the handoff.
-  await delay(310);
+  await Bun.sleep(310);
   const motion = await copy.evaluate(async button => {
     const transitions = () => button.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition);
     for (const animation of transitions()) animation.finish();
@@ -1472,8 +1483,8 @@ test("the icon and label change together and a shortcut during success skips idl
   assert.deepEqual(await bounds(), initial);
 });
 
-test("fast exports give clicks and shortcuts the same press, box and check", async t => {
-  const { open, trigger, preview, context } = await launch(t, { viewport: { width: 1100, height: 760 } });
+browserTest("fast exports give clicks and shortcuts the same press, box and check", async cleanup => {
+  const { open, trigger, preview, context } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
   await open("short");
   await context.addInitScript(() => { navigator.canShare = () => true; });
   await trigger();
@@ -1553,8 +1564,8 @@ test("fast exports give clicks and shortcuts the same press, box and check", asy
   assert.deepEqual(end, { scale: 1, opacity: 1, clip: "none" });
 });
 
-test("a brief copy releases the button before the spinner finishes and the next press wins", async t => {
-  const { open, trigger, preview } = await launch(t);
+browserTest("a brief copy releases the button before the spinner finishes and the next press wins", async cleanup => {
+  const { open, trigger, preview } = await launch(cleanup);
   await open("short");
   await trigger();
   const tab = await preview();
@@ -1590,8 +1601,8 @@ test("a brief copy releases the button before the spinner finishes and the next 
   assert.equal(await state(), "error");
 });
 
-test("notices keep their remaining time across hover and focus, and Escape leaves the image open", async t => {
-  const { open, trigger, preview } = await launch(t);
+browserTest("notices keep their remaining time across hover and focus, and Escape leaves the image open", async cleanup => {
+  const { open, trigger, preview } = await launch(cleanup);
   await open("short");
   await trigger();
   const tab = await preview();
@@ -1628,8 +1639,8 @@ test("notices keep their remaining time across hover and focus, and Escape leave
   assert.ok(await tab.locator("#shot").isVisible());
 });
 
-test("slow keyboard actions spin and reduced motion keeps only the fade for both inputs", async t => {
-  const { open, trigger, preview } = await launch(t, { viewport: { width: 1100, height: 760 } });
+browserTest("slow keyboard actions spin and reduced motion keeps only the fade for both inputs", async cleanup => {
+  const { open, trigger, preview } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
   await open("short");
   await trigger();
   const tab = await preview();
@@ -1677,8 +1688,8 @@ test("slow keyboard actions spin and reduced motion keeps only the fade for both
   }
 });
 
-test("backdrop follows the captured colors, respects reduced motion and stays out of exports", async t => {
-  const { page, open, trigger, preview, worker } = await launch(t, { viewport: null });
+browserTest("backdrop follows the captured colors, respects reduced motion and stays out of exports", async cleanup => {
+  const { page, open, trigger, preview, worker } = await launch(cleanup, { viewport: null });
   await open("short");
   await page.evaluate(() => {
     document.getElementById("ruler").remove();
@@ -1749,25 +1760,24 @@ async function checkOriginal(tab, width, height, rulerX = 10, rulerY = 0) {
 
   const download = tab.waitForEvent("download", { timeout: 15000 });
   await tab.keyboard.press("s");
-  const data = readFileSync(await (await download).path());
+  const data = await readPNGFile(await download);
   assert.equal(await tab.locator(".notice").isVisible(), false);
   assert.equal(data.readUInt32BE(16), width);
   assert.equal(data.readUInt32BE(20), height);
 
-  const { inflateSync, crc32 } = await import("node:zlib");
   const chunks = [];
 
   for (let i = 8; i < data.length;) {
     const length = data.readUInt32BE(i);
     const end = i + 8 + length;
-    assert.equal(data.readUInt32BE(end), crc32(data.subarray(i + 4, end)));
+    assert.equal(data.readUInt32BE(end), Bun.hash.crc32(data.subarray(i + 4, end)));
 
     if (data.toString("ascii", i + 4, i + 8) === "IDAT") chunks.push(data.subarray(i + 8, end));
 
     i = end + 4;
   }
 
-  const pixels = inflateSync(Buffer.concat(chunks));
+  const pixels = Buffer.from(Bun.inflateSync(Buffer.concat(chunks), { windowBits: 15 }).buffer);
   const stride = width * 4 + 1;
   assert.equal(pixels.length, stride * height);
   const pixel = (x, y) => pixels.readUIntBE(y * stride + 1 + x * 4, 3);
@@ -1780,8 +1790,8 @@ async function checkOriginal(tab, width, height, rulerX = 10, rulerY = 0) {
   return pixel;
 }
 
-test("oversized document keeps every row in one original PNG", async t => {
-  const { page, open, trigger, preview } = await launch(t, { viewport: { width: 480, height: 2000 } });
+browserTest("oversized document keeps every row in one original PNG", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: { width: 480, height: 2000 } });
   await open("tall");
   await trigger();
   const tab = await preview(40000);
@@ -1791,8 +1801,8 @@ test("oversized document keeps every row in one original PNG", async t => {
   assert.ok(near(pixel(420, 39999), 0x0c46f0));
 });
 
-test("oversized conversation saves a single interface at full resolution", async t => {
-  const { page, open, trigger, preview } = await launch(t, { viewport: { width: 640, height: 2000 } });
+browserTest("oversized conversation saves a single interface at full resolution", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: { width: 640, height: 2000 } });
   await open("bigchat", "/chat");
   const before = await chatState(page);
 
@@ -1811,8 +1821,8 @@ test("oversized conversation saves a single interface at full resolution", async
   assert.ok(near(pixel(10, 34111), 0x272727));
 });
 
-test("failed copy, canceled share and expired preview never export or auto-close", async t => {
-  const { page, open, trigger, preview } = await launch(t);
+browserTest("failed copy, canceled share and expired preview never export or auto-close", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup);
   await open("short");
   await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
   await trigger();
@@ -1857,12 +1867,14 @@ test("failed copy, canceled share and expired preview never export or auto-close
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "sentinel");
 });
 
-test("preview preferences sync across tabs and survive a restart", async t => {
-  const profile = mkdtempSync(resolve(tmpdir(), "longshot-preference-"));
+browserTest("preview preferences sync across tabs and survive a restart", async cleanup => {
+  const profile = await mkdtemp(`${tmpdir()}/longshot-preference-`);
+  cleanup.defer(() => rm(profile, { recursive: true, force: true }));
+
   // After a tab switch, Helium can capture the native window at a different
   // size than Playwright's emulated viewport. Use the real size throughout.
   const options = { profile, viewport: null };
-  const app = await launch(t, options);
+  const app = await launch(cleanup, options);
   await app.open("short");
   await app.trigger();
   const first = await app.preview();
@@ -1882,7 +1894,7 @@ test("preview preferences sync across tabs and survive a restart", async t => {
   await second.locator("main:not(.fit)").waitFor({ timeout: 3000 });
   await app.context.close();
 
-  const reopened = await launch(t, options);
+  const reopened = await launch(cleanup, options);
   await reopened.open("short");
   await reopened.trigger();
   const tab = await reopened.preview();
@@ -1892,11 +1904,10 @@ test("preview preferences sync across tabs and survive a restart", async t => {
   assert.deepEqual(await tab.evaluate(() => ({ ...localStorage })), { closeAfterAction: "true", fitPage: "false" });
 
   await reopened.context.close();
-  rmSync(profile, { recursive: true, force: true });
 });
 
-test("dragging offers one PNG, preserves the preview and leaves click-to-fit working", async t => {
-  const { context, open, trigger, preview } = await launch(t, { viewport: null });
+browserTest("dragging offers one PNG, preserves the preview and leaves click-to-fit working", async cleanup => {
+  const { context, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("short");
   await trigger();
   const tab = await preview();
@@ -1948,8 +1959,8 @@ test("dragging offers one PNG, preserves the preview and leaves click-to-fit wor
   assert.equal(await tab.evaluate(() => localStorage.getItem("fitPage")), "false");
 });
 
-test("uses real card heights for content-visibility auto and restores their styles", async t => {
-  const { page, open, trigger, preview } = await launch(t);
+browserTest("uses real card heights for content-visibility auto and restores their styles", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup);
   await open("short");
   await page.evaluate(() => {
     document.body.style.height = "auto";

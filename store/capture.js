@@ -1,22 +1,13 @@
-// Run from the Longshot root after npm run build.
+// Run from the Longshot root after bun run build.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { savePNG } from "./screenshot.js";
 import { chromium } from "playwright-core";
 
-const extension = resolve("dist");
+const extension = Bun.fileURLToPath(new URL("../dist", import.meta.url));
 const url = "https://aerial.test/";
-mkdirSync("release/artwork", { recursive: true });
-
-async function screenshot(tab, name) {
-  const input = await tab.screenshot();
-  const file = "release/store-" + name + "-1280x800.png";
-  execFileSync("magick", ["png:-", "-resize", "1280x800", "-strip", "PNG24:" + file], { input });
-}
 
 const context = await chromium.launchPersistentContext("", {
-  executablePath: process.env.CHROMIUM_PATH ?? chromium.executablePath(),
+  executablePath: Bun.env.CHROMIUM_PATH ?? chromium.executablePath(),
   headless: true,
   viewport: { width: 1000, height: 700 },
   deviceScaleFactor: 2,
@@ -37,12 +28,12 @@ try {
   const id = new URL(worker.url()).hostname;
   const browser = await context.browser().newBrowserCDPSession();
 
-  await context.route(/^https?:/, route => {
+  await context.route(/^https?:/, async route => {
     if (route.request().url() !== url) return route.abort();
 
     return route.fulfill({
       contentType: "text/html",
-      body: readFileSync("store/atlas.html"),
+      body: await Bun.file("store/atlas.html").text(),
     });
   });
   await page.goto(url);
@@ -76,11 +67,11 @@ try {
   await tab.locator('#save[data-state="idle"]').waitFor({ timeout: 7000 });
 
   await tab.locator("main.fit").waitFor();
-  await screenshot(tab, "full-page");
+  await savePNG(tab, "full-page");
 
   await tab.keyboard.press("f");
   await tab.locator('main:not(.fit)').waitFor();
-  await screenshot(tab, "preview");
+  await savePNG(tab, "preview");
 
   await tab.keyboard.press("y");
   await tab.locator('#copy[data-state="success"]').waitFor({ timeout: 7000 });
@@ -133,7 +124,7 @@ try {
 
   const split = await capture();
   await split.locator("#panels").waitFor({ timeout: 5000 });
-  await screenshot(split, "panels");
+  await savePNG(split, "panels");
   console.log("Captured the panel chooser.");
 } finally {
   await context.close();
