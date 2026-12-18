@@ -1,8 +1,12 @@
 # Longshot
 
-Click the camera or press **Option + Shift + S** on macOS (**Alt + Shift + S** elsewhere). Keep the tab active while Longshot scrolls. A new tab opens with the full screenshot. Press **C** or **Y** to copy it, or **S** to save it.
+[Install Longshot from the Chrome Web Store](https://chromewebstore.google.com/detail/longshot/pklphjnbgbehcnfhinjkopchobhjfbno) to capture a full page as one PNG on your device.
 
-## Install
+Click the camera and keep the tab active while Longshot scrolls. A new tab opens with the full screenshot. Press **C** or **Y** to copy it, or **S** to save it.
+
+The capture shortcut is **Option + Shift + S** on macOS (**Alt + Shift + S** elsewhere) starting in 1.0.1. Version 1.0.0 uses **P** instead of **S**. If the shortcut is missing or conflicts with another command, set it at `chrome://extensions/shortcuts`.
+
+## Install from source
 
 Use Helium or another Chromium 157+ browser and Bun 1.4.5.
 
@@ -11,7 +15,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun run build
 ```
 
-Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/`. Pin the extension to see its badge. Change the shortcut at `chrome://extensions/shortcuts` if it conflicts.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/`. Pin the extension to see its badge.
 
 The camera shows **…** during capture and **✓** when the preview opens. If you see **!**, the toolbar popup explains what happened. Hover over the camera to read the error again if you missed the popup.
 
