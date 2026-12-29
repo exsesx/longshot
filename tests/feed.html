@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Watch page</title>
+<style>
+  body { margin: 0; font: 16px system-ui; }
+  header { position: fixed; inset: 0 0 auto; height: 40px; background: #eee; }
+  main { height: 360px; background: #222; }
+  article { height: 113px; }
+  article div:first-child { height: 40px; }
+  article div:last-child { height: 73px; }
+  article.more { background: #ff0000 !important; }
+  .reflow:has(.more) article:first-child { height: 160px; }
+  .reflow:has(.more) article:nth-child(2) { height: 66px; }
+</style>
+<header>Search</header>
+<main>Video</main>
+<section role="feed" aria-label="Comments"></section>
+<script>
+  const feed = document.querySelector("section");
+  const scenario = location.search.slice(1);
+  feed.className = scenario;
+  if (scenario === "reuse") feed.removeAttribute("role");
+
+  function comment(index) {
+    const row = document.createElement("article");
+    row.style.background = `rgb(${index * 17}, 100, 177)`;
+    row.innerHTML = `<div>@viewer${index}</div><div>Comment ${index}</div>`;
+
+    return row;
+  }
+
+  for (let i = 0; i < 13; i++) feed.append(comment(i));
+
+  if (scenario === "image") {
+    const image = new Image(10, 10);
+    image.src = "lazy.svg";
+    feed.firstElementChild.firstElementChild.append(image);
+  }
+
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+
+    observer.disconnect();
+    const first = feed.firstElementChild;
+    const second = first.nextElementSibling;
+
+    if (scenario === "prepend") feed.prepend(comment(-1));
+    if (scenario === "shrink") return first.remove();
+    if (scenario === "recycle") second.lastElementChild.firstChild.data = "Different comment";
+
+    if (scenario === "transform") {
+      first.style.transform = "translateY(113px)";
+
+      return;
+    }
+
+    if (scenario === "image") {
+      first.querySelector("img").src = "lazy.svg#changed";
+
+      return;
+    }
+
+    if (scenario === "reuse") {
+      first.textContent = "Reused row";
+
+      return;
+    }
+
+    if (scenario === "replace") first.replaceWith(comment(0));
+    if (scenario === "spacer") {
+      feed.style.paddingBottom = "500px";
+
+      return;
+    }
+
+    for (let i = 13; i < 23; i++) {
+      const row = comment(i);
+      row.className = "more";
+      if (scenario === "overlap" && i === 13) row.style.marginTop = "-50px";
+      if (scenario === "overflow" && i === 13) {
+        row.firstElementChild.style.cssText = "height:0;position:relative;top:-50px";
+      }
+
+      feed.append(row);
+    }
+  }, { rootMargin: "0px 0px 500px" });
+
+  observer.observe(feed.lastElementChild);
+</script>

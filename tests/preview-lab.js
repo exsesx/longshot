@@ -1,4 +1,3 @@
-// Dev-only preview of the built UI. No extension permissions, clipboard writes or file dialogs.
 const output = "out/layout-shift/motion";
 
 function fixtures() {
@@ -74,7 +73,15 @@ function fixtures() {
 
     const png = await canvas.convertToBlob();
 
-    return worst ? { width: 2560, height: 128000, png, tiles: [{}] } : { ...shot, png };
+    if (worst) {
+      const tiles = Array.from({ length: 4 }, (_, i) => ({
+        png, start: i * canvas.height, y: i * canvas.height,
+      }));
+
+      return { width: canvas.width, height: canvas.height * tiles.length, png, tiles };
+    }
+
+    return { ...shot, png };
   }
 
   const calls = new Map();
@@ -107,8 +114,8 @@ function fixtures() {
   Object.defineProperty(navigator, "clipboard", { value: { write: () => simulate("copy") } });
   navigator.canShare = () => mode !== "gray";
   navigator.share = () => simulate("share");
-  window.originalPNG = async shot => {
-    await simulate("save");
+  window.simulateDownload = async (id, shot) => {
+    await simulate(id);
 
     return shot.png;
   };
@@ -118,14 +125,35 @@ function fixtures() {
 
 const read = file => Bun.file("dist/" + file).text();
 const icon = async size => "data:image/png;base64," + (await Bun.file(`dist/icons/${size}.png`).bytes()).toBase64();
-const [page, preview, notices, css, noticeCSS, favicon, mark, logo] = await Promise.all([
-  read("preview.html"), read("preview.js"), read("notice.js"), read("preview.css"), read("notice.css"),
-  icon(32), icon(48), icon(128),
+const [page, css, noticeCSS, favicon, logo] = await Promise.all([
+  read("preview.html"), read("preview.css"), read("notice.css"),
+  icon(32), icon(128),
 ]);
-const notice = notices.replace('"icons/48.png"', JSON.stringify(mark));
-const script = preview
-  .replace('import { originalPNG } from "./png.js";', "")
-  .replace('import { dismissNotice, readingTimer, showNotice } from "./notice.js";', () => notice);
+
+const bundle = await Bun.build({
+  entrypoints: ["dist/preview.js"],
+  target: "browser",
+  format: "esm",
+  minify: false,
+  plugins: [{
+    name: "simulate-downloads",
+    setup(build) {
+      build.onResolve({ filter: /^\.\/(png|pdf)\.js$/ }, () => ({ path: "downloads", namespace: "lab" }));
+      build.onLoad({ filter: /.*/, namespace: "lab" }, () => ({
+        loader: "js",
+        contents: `
+          export { previewPNG } from ${JSON.stringify(Bun.resolveSync("./dist/png.js", process.cwd()))};
+          export const originalPNG = shot => window.simulateDownload("save", shot);
+          export const originalPDF = shot => window.simulateDownload("pdf", shot);
+        `,
+      }));
+    },
+  }],
+});
+if (!bundle.success) throw new AggregateError(bundle.logs, "Bundling preview.js failed");
+
+const [entry] = bundle.outputs;
+const script = await entry.text();
 const toggle = `
   <nav aria-label="Test data">
     <a href="?data=instant">Instant</a><a href="?data=brief">175 ms</a><a href="?data=demo">Slow</a>
@@ -140,11 +168,13 @@ const toggle = `
     nav[data-closed]::before { content:"Close requested"; position:absolute; bottom:100%; background:#333; color:white; padding:4px 8px; }
   </style>`;
 
+const font = (await Bun.file("dist/geist.woff2").bytes()).toBase64();
 const html = page
   .replace('href="icons/32.png"', `href="${favicon}"`)
   .replaceAll('src="icons/128.png"', `src="${logo}"`)
   .replace('<link rel="stylesheet" href="preview.css">', () => `<style>${css}</style>`)
   .replace('<link rel="stylesheet" href="notice.css">', () => `<style>${noticeCSS}</style>`)
+  .replace("geist.woff2", `data:font/woff2;base64,${font}`)
   .replace('<script type="module" src="preview.js"></script>', "")
   .replace("</body>", () => `${toggle}<script>(${fixtures.toString()})();</script><script type="module">${script}</script></body>`);
 

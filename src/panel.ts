@@ -1,7 +1,5 @@
 import type { Crop } from "./page.js";
 
-// Extend a quiet row beside the scrolling content. Leave the full-width
-// footer below the panel to the last screenshot.
 function sidebar(first: ImageBitmap, x: number, width: number, top: number, bottom: number) {
   const strip = new OffscreenCanvas(width, bottom);
   const context = strip.getContext("2d", { willReadFrequently: true })!;
@@ -13,8 +11,6 @@ function sidebar(first: ImageBitmap, x: number, width: number, top: number, bott
   let longest = 0;
   let run = 0;
 
-  // Helium can vary a color channel slightly on canvas readback. Prefer
-  // the longest flat stretch so a thin separator won't become the fill.
   for (let row = top + 1; row < bottom; row++) {
     const start = row * stride;
     let i = start;

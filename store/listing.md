@@ -8,32 +8,33 @@
 
 ## Description
 
-Capture a whole page as one PNG. Click the camera or press Alt + Shift + S (Option + Shift + S on Mac). Keep the tab active while Longshot scrolls. A preview opens in a new tab.
+Capture a whole page as one PNG or a continuous PDF. Click the camera or press Alt + Shift + S (Option + Shift + S on Mac). Keep the tab active while Longshot scrolls. A preview opens in a new tab.
 
-In a chat, Longshot expands the conversation and keeps the surrounding interface once. When several panels scroll, pick one with a number key or keep the visible area.
+In a chat, Longshot expands the conversation and keeps the surrounding interface once. When several panels scroll, pick one with a number key or keep the visible area. To choose a panel manually, assign a shortcut in your browser's extension settings.
 
 Preview shortcuts
 
+- Press R and drag to crop. Enter applies the selection, Esc cancels it and Reset restores the full image.
 - Press C or Y to copy the image.
-- Press S to save the original PNG.
+- Press S to save a full-resolution PNG or P to save a single-page PDF.
 - Press O to open the image in its own tab.
 - Drag the image into another app, or press H to share where supported.
 - Press F to switch between the whole page and a closer view.
 - Press A to turn Close after action on or off.
 
-Longshot remembers your fit and close preferences. For very large captures, the preview and clipboard use a smaller image. Save keeps the original resolution.
+Longshot remembers your fit and close preferences. For very large captures, the preview and clipboard use a smaller image. Save and PDF keep the original resolution. If an app struggles to paste a large image, try Copy smaller.
 
 Longshot processes screenshots on your device. It checks the current page address to stop if you navigate away. It keeps no browsing history and sends no screenshots or usage data to the developer. Check the preview for private details before sharing.
 
 Google Apps Script apps and Claude artifacts sometimes scroll inside an embedded page. If you choose Allow & capture, Longshot asks for access to that specific host and releases it after the attempt. You can decline and still save the visible area.
 
-Longshot can only capture content the site renders. Load older messages first. Browser settings pages and some sites that continuously replace content can't be captured in full.
+Longshot can only capture content the site renders. Load older messages first. On supported feeds, Longshot keeps the rows loaded when you start and leaves out new rows. Browser settings pages and some sites that continuously replace content can't be captured in full.
 
 ## Privacy practices
 
 **Single purpose**
 
-Capture the active page or a selected scrolling panel as a PNG the user can preview and export.
+Capture the active page or a selected scrolling panel for preview and export as PNG or PDF.
 
 **activeTab**
 
@@ -58,7 +59,7 @@ Disclose website content, including any communications visible in screenshots, a
 ## Reviewer instructions
 
 1. Open a long article on a regular HTTPS site. Click the camera and stay on the tab until the preview opens. No Longshot account is required.
-2. Press F to zoom, then Y or C to copy. Paste into an image editor. Press S to download the PNG.
+2. Press F to zoom. Press R, drag a rectangle and press Enter. Press Y or C and paste into an image editor. Press S to download the PNG and P to download the PDF. Verify that each export includes only the selected rectangle. Click Reset to restore the original.
 3. On a page with two equally sized scrolling panels, start capture with neither panel focused. Choose a numbered panel from the preview and verify that only that panel expands.
 4. For optional access, open a Google Apps Script web app or a Claude artifact with a scrolling cross-origin embed. Start capture. Inspect Site access, then choose Allow & capture. Decline to keep the visible area. Repeat and allow access to capture the embedded document. Inspect the extension's site access after capture.
 

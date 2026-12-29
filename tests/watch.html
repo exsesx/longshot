@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; background: white; }
+  ytd-watch-flexy { display: grid; grid-template-columns: 2fr 1fr; }
+  ytd-comments { padding-top: 300.5px; }
+  ytd-comment-thread-renderer, yt-lockup-view-model { display: block; height: 70px; background: #126688; }
+  yt-lockup-view-model { height: 54px; }
+  ytd-continuation-item-renderer { display: block; height: 100px; background: #ffa000; }
+  .more { background: red; }
+</style>
+<ytd-watch-flexy>
+  <ytd-comments><div></div></ytd-comments>
+  <div id="secondary"><div></div></div>
+</ytd-watch-flexy>
+<script>
+  function populate(selector, tag, threshold) {
+    const feed = document.querySelector(selector);
+
+    function batch(more) {
+      const fragment = document.createDocumentFragment();
+
+      const count = more && location.search === "?sidebar" ? 5 : 20;
+
+      for (let i = 0; i < count; i++) {
+        const row = document.createElement(tag);
+        if (more) row.className = "more";
+        fragment.append(row);
+      }
+
+      fragment.append(document.createElement("ytd-continuation-item-renderer"));
+      feed.append(fragment);
+    }
+
+    batch(false);
+    if (location.search === "?sidebar" && tag === "ytd-comment-thread-renderer") return;
+
+    addEventListener("scroll", function load() {
+      if (scrollY < threshold) return;
+
+      removeEventListener("scroll", load);
+      feed.lastElementChild.remove();
+      batch(true);
+
+      if (location.search === "?reuse" && tag === "ytd-comment-thread-renderer") {
+        feed.firstElementChild.textContent = "Replaced";
+      }
+    });
+  }
+
+  populate("#secondary div", "yt-lockup-view-model", 400);
+  populate("ytd-comments div", "ytd-comment-thread-renderer", 1000);
+</script>

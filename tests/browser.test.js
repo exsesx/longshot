@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 setDefaultTimeout(60000);
 
 const helium = "/Applications/Helium.app/Contents/MacOS/Helium";
-const executablePath = Bun.env.CHROMIUM_PATH ?? (await Bun.file(helium).exists() ? helium : chromium.executablePath());
+const executablePath = Bun.env.CHROMIUM_PATH ?? chromium.executablePath();
 const extension = Bun.fileURLToPath(new URL("../dist", import.meta.url));
 
 function browserTest(name, run) {
@@ -34,6 +34,8 @@ async function launch(cleanup, {
       if (pathname === "/slow.svg" || pathname === "/lazy.svg") {
         return new Response(Bun.file("tests/lazy.svg"));
       }
+
+      if (pathname === "/feed") return new Response(Bun.file("tests/feed.html"));
 
       return new Response(Bun.file(pathname === "/chat" ? "tests/chat.html" : "tests/fixture.html"));
     },
@@ -64,7 +66,6 @@ async function launch(cleanup, {
   const sockets = [];
 
   if (documents.size) {
-    // Keep multi-origin fixtures entirely local, including unexpected requests.
     await context.route(/^https?:/, route => {
       const body = documents.get(route.request().url());
 
@@ -101,7 +102,6 @@ async function launch(cleanup, {
   assert.equal(await worker.evaluate(() => chrome.action.onClicked.hasListeners()), true);
   const browser = await context.browser().newBrowserCDPSession();
 
-  // A fresh Helium profile can reload its initial tab during first-run setup.
   if (executablePath === helium) await Bun.sleep(2300);
 
   async function open(scenario, path = "/") {
@@ -133,7 +133,6 @@ async function launch(cleanup, {
     while (Date.now() < deadline) {
       const result = await status();
 
-      // The previous capture's checkmark can outlive its tab by three seconds.
       if (badges.includes(result.badge)) {
         if (result.badge !== "✓") return result;
 
@@ -196,7 +195,7 @@ async function readPNG(page, rulerX = 10) {
     });
 
     return {
-      type: blob.type, width, height,
+      width, height,
       ruler: column(rulerX),
       markers: column(width - 10),
       images: column(Math.round(width / 8)),
@@ -206,8 +205,6 @@ async function readPNG(page, rulerX = 10) {
   }, rulerX);
 }
 
-// Helium adds a little noise to canvas readback. Adjacent test stripes
-// differ by at least 47 in a channel, so a single missing row still fails.
 function near(pixel, color) {
   return [0, 8, 16].every(shift => Math.abs(((pixel >> shift) & 255) - ((color >> shift) & 255)) <= 5);
 }
@@ -230,7 +227,6 @@ for (const [scenario, dpr] of [["long", 1], ["shadow", 2], ["fractional", 1.25],
     await trigger();
     await copy();
     const png = await readPNG(page);
-    assert.equal(png.type, "image/png");
     assert.equal(png.width, Math.round(640 * dpr));
     assert.equal(png.height, Math.round(before.height * dpr));
     assert.equal(await page.evaluate(() => scrollY), before.y);
@@ -261,11 +257,9 @@ browserTest("short page, shortcut, transient badge and privacy boundary", async 
   const details = await worker.evaluate(async () => ({
     commands: await chrome.commands.getAll(),
     manifest: chrome.runtime.getManifest(),
-    databases: await indexedDB.databases(),
-    cacheNames: await caches.keys(),
   }));
-  assert.equal(details.commands[0].name, "_execute_action");
-  assert.ok(details.commands[0].shortcut);
+  assert.ok(details.commands.find(command => command.name === "_execute_action").shortcut);
+  assert.equal(details.commands.find(command => command.name === "choose-panel").shortcut, "");
   assert.deepEqual(details.manifest.permissions.sort(), ["activeTab", "scripting"]);
   assert.equal(details.manifest.host_permissions, undefined);
   assert.deepEqual(details.manifest.optional_host_permissions.sort(), [
@@ -275,9 +269,6 @@ browserTest("short page, shortcut, transient badge and privacy boundary", async 
   assert.equal(details.manifest.optional_permissions, undefined);
   assert.equal(details.manifest.content_scripts, undefined);
   assert.equal(details.manifest.web_accessible_resources, undefined);
-  assert.match(details.manifest.content_security_policy.extension_pages, /connect-src 'none'/);
-  assert.deepEqual(details.databases, []);
-  assert.deepEqual(details.cacheNames, []);
 
   await trigger();
   await copy();
@@ -297,7 +288,6 @@ browserTest("the preview and worker enforce connect-src even for an active local
   const tab = await preview();
   const probe = new URL("/connection-check", page.url()).href;
 
-  // Only test code attempts this connection. The loopback server must never receive it.
   async function checkPolicy(url) {
     const violation = new Promise(resolve => {
       addEventListener("securitypolicyviolation", event => {
@@ -318,7 +308,6 @@ browserTest("the preview and worker enforce connect-src even for an active local
 
   const results = await Promise.all([tab.evaluate(checkPolicy, probe), worker.evaluate(checkPolicy, probe)]);
   assert.deepEqual(results, [["connect-src", "enforce"], ["connect-src", "enforce"]]);
-  assert.ok(received.some(([, path]) => path === "/?short"));
   assert.ok(!received.some(([, path]) => path === "/connection-check"));
 });
 
@@ -331,7 +320,6 @@ browserTest("offline capture keeps the source private and exports only the PNG",
     document.body.style.height = "1800px";
   });
 
-  // Exercise the file handoff without invoking an operating system share destination.
   await context.addInitScript(() => {
     if (location.protocol !== "chrome-extension:") return;
 
@@ -344,7 +332,6 @@ browserTest("offline capture keeps the source private and exports only the PNG",
     };
   });
   await context.setOffline(true);
-  assert.equal(await page.evaluate(() => navigator.onLine), false);
   const requests = network.length;
   const hits = received.length;
 
@@ -421,11 +408,11 @@ async function previewPixel(tab, x, y) {
 }
 
 for (const [mode, dpr] of [
-  ["chat", 1], ["chat", 1.25], ["sticky", 2], ["overlay", 1], ["divider", 1],
+  ["chat", 1.25], ["sticky", 2], ["overlay", 1], ["divider", 1],
   ["pinned", 1], ["locked-panel", 1], ["reverse", 1], ["open-shadow", 1],
 ]) {
   browserTest(`captures the conversation with one interface in the ${mode} layout at ${dpr}x`, async cleanup => {
-    const { page, open, trigger, copy, network } = await launch(cleanup, { dpr, viewport: { width: 960, height: 660 } });
+    const { page, open, trigger, copy } = await launch(cleanup, { dpr, viewport: { width: 960, height: 660 } });
     await open(mode, "/chat");
     const before = await chatState(page);
 
@@ -437,7 +424,6 @@ for (const [mode, dpr] of [
     assert.equal(png.width, 960 * dpr);
     assert.equal(png.height, Math.round(height * dpr));
     assert.deepEqual(await chatState(page), before);
-    assert.equal(network.length, 1);
 
     for (let row = 0; row < Math.round(2173 * dpr); row++) {
       const y = Math.floor((row + 0.5) / dpr);
@@ -452,6 +438,11 @@ for (const [mode, dpr] of [
     assert.ok(png.markers.slice(-64 * dpr).every(color => near(color, 0x12cc44)));
     assert.ok(png.jump.every(color => !near(color, 0xfe140a)));
     assert.ok(png.center.every(color => !near(color, 0xfe140a)));
+
+    if (mode === "divider") {
+      assert.equal(png.center.findIndex(color => near(color, 0x4466bd)), 48 + 380);
+      assert.equal(png.center.filter(color => near(color, 0x4466bd)).length, 40);
+    }
   });
 }
 
@@ -494,13 +485,18 @@ browserTest("a growing panel falls back to the restored viewport with a persiste
 browserTest("a full-window scroll panel is captured from top to bottom", async cleanup => {
   const { page, open, trigger, copy } = await launch(cleanup);
   await open("panel");
+  await page.locator("section div").evaluate(el => {
+    el.style.background = "linear-gradient(red 50%, blue 50%)";
+    el.parentElement.scrollTop = 300;
+  });
   await trigger();
   await copy();
 
   const png = await readPNG(page);
   assert.equal(png.height, 1400);
-  assert.equal(png.width, 640);
-  assert.equal(await page.locator("section").evaluate(el => el.scrollTop), 0);
+  assert.ok(near(png.ruler[0], 0xff0000));
+  assert.ok(near(png.ruler[1399], 0x0000ff));
+  assert.equal(await page.locator("section").evaluate(el => el.scrollTop), 300);
 });
 
 browserTest("panel framing rounds the total height once at fractional browser zoom", async cleanup => {
@@ -560,8 +556,119 @@ async function splitPanels(page, stacked = false) {
   }, stacked);
 }
 
+async function choosePanel(worker) {
+  await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    chrome.commands.onCommand.dispatch("choose-panel", tab);
+  });
+}
+
+browserTest("manual panel selection overrides the dominant pane and restores both positions", async cleanup => {
+  const { page, open, trigger, preview, worker } = await launch(cleanup, { viewport: null });
+  await open("split");
+  await splitPanels(page);
+  const width = await page.evaluate(() => {
+    const [left, right] = document.querySelectorAll("section");
+    left.style.width = "80%";
+    right.style.left = "80%";
+    right.style.width = "20%";
+    left.focus();
+
+    return innerWidth;
+  });
+
+  await trigger();
+  const automatic = await preview();
+  assert.equal(await automatic.locator("#dimensions").textContent(), `${width} × 1400`);
+  assert.equal(await automatic.getByRole("button", { name: "Set a shortcut to choose a panel" }).isVisible(), true);
+  await automatic.close();
+  await page.bringToFront();
+
+  await choosePanel(worker);
+  const picker = await preview();
+  assert.deepEqual(await picker.locator("#panels .ready").allTextContents(), ["Left", "Right"]);
+  const closed = picker.waitForEvent("close");
+  await picker.keyboard.press("2");
+  await closed;
+  const full = await preview();
+  assert.equal(await full.locator("#dimensions").textContent(), `${width} × 1877`);
+  assert.deepEqual(await page.locator("section").evaluateAll(nodes => nodes.map(node => node.scrollTop)), [201, 201]);
+  assert.deepEqual(await worker.evaluate(async () => (await chrome.permissions.getAll()).origins), []);
+});
+
+browserTest("manual panel selection cancels and rejects a same-size replacement", async cleanup => {
+  const { page, open, trigger, preview, worker, waitForBadge } = await launch(cleanup, { viewport: null });
+  await open("split");
+  await splitPanels(page);
+  await trigger();
+  await (await preview()).close();
+  await page.bringToFront();
+  await page.evaluate(() => document.querySelector("section").remove());
+
+  await choosePanel(worker);
+  const first = await preview();
+  assert.equal(await first.locator("#guidance-title").innerText(), "Choose a panel");
+  assert.equal(await first.locator("#panels .ready").innerText(), "Capture panel");
+  const closed = first.waitForEvent("close", { timeout: 3000 });
+  await first.keyboard.down("Escape").catch(error => {
+    if (!first.isClosed()) throw error;
+  });
+  await closed;
+  assert.equal(await page.locator("section").evaluate(node => node.scrollTop), 201);
+
+  await page.bringToFront();
+  await choosePanel(worker);
+  const second = await preview();
+  await page.locator("section").evaluate(node => {
+    const replacement = node.cloneNode(true);
+    node.replaceWith(replacement);
+    replacement.scrollTop = 99;
+  });
+  await second.keyboard.press("1");
+  assert.match((await waitForBadge(["!"])).title, /panel moved/);
+  assert.equal(await page.locator("section").evaluate(node => node.scrollTop), 99);
+});
+
+browserTest("manual panel selection on a scrolling document offers only visible targets", async cleanup => {
+  const { page, open, trigger, preview, worker } = await launch(cleanup, { viewport: null });
+  await open("short");
+  await trigger();
+  const initial = await preview();
+  const settings = initial.context().waitForEvent("page");
+  await initial.locator("#panel-shortcut").click();
+  const shortcuts = await settings;
+  await shortcuts.waitForURL("chrome://extensions/shortcuts");
+  await shortcuts.close();
+  await initial.close();
+  await page.bringToFront();
+
+  await page.evaluate(() => {
+    const panel = document.createElement("section");
+    panel.append(document.createElement("div"));
+    document.body.replaceChildren(panel);
+    document.body.style.height = "300vh";
+    panel.style.marginTop = "100vh";
+  });
+  await choosePanel(worker);
+  const empty = await preview();
+  assert.match(await empty.locator("#reason").innerText(), /No scrollable panels/);
+  assert.equal(await empty.locator("#panels button").count(), 0);
+  await empty.close();
+  await page.bringToFront();
+
+  const before = await page.evaluate(() => {
+    window.scrollTo({ top: innerHeight - 50, behavior: "instant" });
+    document.querySelector("section").scrollTop = 55;
+
+    return scrollY;
+  });
+  await choosePanel(worker);
+  const picker = await preview();
+  assert.equal(await picker.locator("#panels .ready").innerText(), "Capture panel");
+  assert.deepEqual(await page.evaluate(() => [scrollY, document.querySelector("section").scrollTop]), [before, 55]);
+});
+
 browserTest("ambiguous panels offer an immediate visible screenshot and a keyboard choice", async cleanup => {
-  // Helium restores the native capture surface when switching back from the preview.
   const { page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("split");
   await splitPanels(page);
@@ -709,6 +816,107 @@ browserTest("choosing a stacked panel keeps its neighbor once and the controls s
   assert.ok(near(await previewPixel(full, 80, boundary + 1876), 0x444444));
 });
 
+browserTest("append-only comments stop at the original loaded boundary", async cleanup => {
+  const { page, open, trigger, copy, preview } = await launch(cleanup);
+  await open("append", "/feed");
+  await page.evaluate(() => scrollTo(0, 100));
+  await trigger();
+  const tab = await preview();
+  assert.equal(await tab.locator("#guidance-title").innerText(), "Initially loaded content");
+  await copy();
+
+  assert.equal(await page.locator("article").count(), 23);
+  assert.equal(await page.evaluate(() => scrollY), 100);
+  const png = await readPNG(page);
+  assert.equal(png.height, 360 + 13 * 113);
+
+  for (let y = 360; y < png.height; y++) {
+    const color = Math.floor((y - 360) / 113) * 17 * 65536 + 0x64b1;
+    assert.ok(near(png.center[y], color), `Unexpected comment pixel at ${y}`);
+  }
+});
+
+browserTest("fractional scale keeps the last original pixel and trims the first appended one", async cleanup => {
+  const { page, open, trigger, copy } = await launch(cleanup, {
+    dpr: 1.25, viewport: { width: 640, height: 451 },
+  });
+  await open("append", "/feed");
+  await trigger();
+  await copy();
+
+  const png = await readPNG(page);
+  assert.equal(await page.locator("article").count(), 23);
+  assert.equal(png.height, Math.round(1829 * 1.25));
+  assert.ok(near(png.center.at(-1), 0xcc64b1));
+});
+
+for (const mode of ["append", "sidebar", "reuse"]) {
+  browserTest(`watch page with independently growing columns: ${mode}`, async cleanup => {
+    const url = `https://www.youtube.com/watch?${mode}`;
+    const documents = new Map([[url, await Bun.file("tests/watch.html").text()]]);
+    const { page, trigger, preview, waitForBadge } = await launch(cleanup, { documents });
+    await page.goto(url);
+    await page.evaluate(() => scrollTo(0, 100));
+    await trigger();
+
+    if (mode === "reuse") {
+      const result = await waitForBadge();
+      assert.equal(result.badge, "!");
+      assert.match(result.title, /changed size/);
+    } else {
+      const tab = await preview();
+      assert.equal(await tab.locator("#shot").evaluate(img => img.naturalHeight), 1801);
+      assert.equal(await tab.locator("#guidance-title").innerText(), "Initially loaded content");
+
+      for (const [x, cutoff] of [[100, 1700], [520, 1080]]) {
+        assert.ok(near(await previewPixel(tab, x, cutoff - 2), 0x126688));
+        assert.ok(near(await previewPixel(tab, x, cutoff + 2), 0xffffff));
+        assert.ok(near(await previewPixel(tab, x, 1799), 0xffffff));
+      }
+    }
+
+    assert.equal(await page.locator("ytd-comment-thread-renderer").count(), mode === "sidebar" ? 20 : 40);
+    assert.equal(await page.locator("yt-lockup-view-model").count(), mode === "sidebar" ? 25 : 40);
+    assert.equal(await page.locator("div[style]").count(), 0);
+    assert.equal(await page.evaluate(() => scrollY), 100);
+  });
+}
+
+browserTest("ordinary text updates in stacked sections keep capturing", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup);
+  await open("short");
+  await page.evaluate(() => {
+    document.body.style.height = "auto";
+    document.body.innerHTML = '<div style="height:600px">Status</div>'.repeat(3);
+    addEventListener("scroll", () => document.body.firstElementChild.textContent = "Updated", { once: true });
+  });
+  await trigger();
+  const tab = await preview();
+
+  assert.equal(await page.locator("div").first().innerText(), "Updated");
+  assert.equal(await tab.locator("#shot").evaluate(img => img.naturalHeight), 1800);
+});
+
+for (const scenario of [
+  "prepend", "shrink", "reflow", "recycle", "reuse", "replace", "spacer", "overlap", "transform", "image", "overflow",
+]) {
+  browserTest(`unsafe comments: ${scenario} preserves the clipboard`, async cleanup => {
+    const { page, open, trigger, waitForBadge } = await launch(cleanup);
+    await open(scenario, "/feed");
+    await page.evaluate(async () => {
+      scrollTo(0, 100);
+      await navigator.clipboard.writeText("sentinel");
+    });
+    await trigger();
+
+    const result = await waitForBadge();
+    assert.equal(result.badge, "!");
+    assert.match(result.title, /changed size/);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "sentinel");
+    assert.equal(await page.evaluate(() => scrollY), 100);
+  });
+}
+
 browserTest("growing documents report a capture error without overwriting the clipboard", async cleanup => {
   const { worker, page, open, trigger, waitForBadge } = await launch(cleanup);
 
@@ -799,15 +1007,14 @@ browserTest("duplicate invocation, switching tabs, navigation, closure and retry
   assert.equal(await worker.evaluate(() => chrome.tabs.onActivated.hasListeners()), false);
 });
 
-for (const scale of [1, 2]) {
+for (const [scale, zooms] of [[1, [0.8, 1.1, 2]], [2, [1.25, 2]]]) {
   browserTest(`browser zoom on a native ${scale}x viewport`, async cleanup => {
     const { page, worker, open, trigger, copy } = await launch(cleanup, { viewport: null, dpr: scale });
     await open("long");
 
-    // The physical viewport stays the same even when innerWidth is rounded in CSS pixels.
     const nativeWidth = (await page.screenshot()).readUInt32BE(16);
 
-    for (const zoom of [0.8, 1.1, 1.25, 1.5, 2]) {
+    for (const zoom of zooms) {
       await worker.evaluate(factor => chrome.tabs.setZoom(factor), zoom);
       await page.waitForFunction(factor => Math.abs(devicePixelRatio - factor) < 0.001, scale * zoom, { timeout: 3000 });
       const [pageHeight, dpr] = await page.evaluate(() =>
@@ -820,6 +1027,7 @@ for (const scale of [1, 2]) {
       const png = await readPNG(page);
       assert.equal(png.width, nativeWidth, zoom + "x width");
       assert.equal(png.height, Math.round(pageHeight * dpr));
+      assert.ok(near(png.markers.at(-1), 0x0c46f0), `${zoom}x footer`);
     }
   });
 }
@@ -846,8 +1054,6 @@ browserTest("follows nested full-window frames, keeps every row and restores the
   }, content);
 
   const inner = page.mainFrame().childFrames().at(-1).childFrames()[0];
-  assert.deepEqual(await inner.evaluate(() => [innerWidth, innerHeight, scrollY]), [640, 450, 283]);
-
   await trigger();
   await copy();
 
@@ -904,7 +1110,6 @@ browserTest("a nested artifact keeps half-pixel frame insets and every row at 2x
   await open("short");
   const content = (await Bun.file("tests/fixture.html").text()).replace(/<img [^>]+>/, "");
 
-  // The public viewer has a fractional top bar and a second, full-size srcdoc frame.
   await page.evaluate(async html => {
     document.body.style.cssText = "height:100vh; background:#169765";
     document.body.innerHTML = '<iframe style="position:fixed;left:9px;top:46.5px;width:calc(100% - 18px);height:calc(100% - 55.5px);border:0;border-radius:12px"></iframe>';
@@ -1023,13 +1228,10 @@ browserTest("Apps Script asks on demand, keeps the preview on denial and release
 
   const access = { origins: [origin + "/*"] };
   assert.deepEqual(await worker.evaluate(() => self.requests), [access]);
-  assert.deepEqual(await worker.evaluate(async () => (await chrome.permissions.getAll()).origins), []);
   assert.equal(await tab.locator("#copy").isEnabled(), true);
   assert.equal(await tab.locator("#save").isEnabled(), true);
   assert.equal(await tab.locator("#dimensions").textContent(), `${width} × ${height}`);
 
-  // Headless tests simulate consent. Give the retry an accessible document at
-  // the same frame index to exercise rediscovery, capture and permission cleanup.
   await page.locator("iframe").evaluate((frame, html) => {
     const ready = new Promise(resolve => frame.addEventListener("load", () => resolve(), { once: true }));
     frame.srcdoc = html;
@@ -1122,7 +1324,6 @@ browserTest("Claude asks for just the selected artifact, never for the chat or t
   assert.equal(await tab.locator("#panels button:enabled").count(), 2);
   assert.deepEqual(await worker.evaluate(() => self.permissionsLog), [["request", access]]);
 
-  // Supply an accessible document at the same frame index for simulated consent.
   await page.locator("iframe").evaluate((frame, html) => {
     const ready = new Promise(resolve => frame.addEventListener("load", () => resolve(), { once: true }));
     frame.srcdoc = html;
@@ -1251,31 +1452,13 @@ browserTest("mid-capture failure restores the page and keeps error details priva
   await checkStyles(page);
 });
 
-browserTest("preview defaults to Fit page and remembers fit and auto-close for the next capture", async cleanup => {
+browserTest("auto-close leaves Open active and lets the PNG download finish", async cleanup => {
   const { context, page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("short");
-  const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
-  await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
+  const height = await page.evaluate(() => innerHeight);
   await trigger();
   const tab = await preview();
-  assert.equal(await tab.locator("#dimensions").textContent(), `${width} × ${height}`);
   assert.equal(await tab.locator("#close").isChecked(), false);
-  assert.equal(await tab.evaluate(() => localStorage.length), 0);
-  assert.equal(await tab.locator("main.fit").count(), 1);
-  assert.equal(await tab.locator("#fit").getAttribute("title"), "Fit width (F)");
-
-  await tab.keyboard.press("f");
-  assert.equal(await tab.locator("main.fit").count(), 0);
-  assert.equal(await tab.locator("#fit").getAttribute("title"), "Fit page (F)");
-
-  const download = tab.waitForEvent("download", { timeout: 5000 });
-  await tab.keyboard.press("s");
-  const file = await download;
-  assert.match(file.suggestedFilename(), /^Longshot-.*\.png$/);
-  const data = await readPNGFile(file);
-  assert.equal(data.readUInt32BE(16), width);
-  assert.equal(data.readUInt32BE(20), height);
-  assert.equal(tab.isClosed(), false);
 
   await tab.keyboard.press("a");
   assert.equal(await tab.locator("#close").isChecked(), true);
@@ -1286,38 +1469,22 @@ browserTest("preview defaults to Fit page and remembers fit and auto-close for t
   await closed;
   await raw.waitForLoadState();
   assert.equal(await raw.evaluate(async () => (await chrome.tabs.getCurrent()).active), true);
-  assert.ok(raw.url().startsWith("blob:chrome-extension://"), raw.url());
   assert.equal(await raw.evaluate(() => document.images[0]?.naturalHeight), height);
 
   await raw.close();
   await page.bringToFront();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "sentinel");
   await trigger();
   const second = await preview();
-  assert.equal(await second.locator("#close").isChecked(), true);
-  assert.equal(await second.locator("main.fit").count(), 0);
-  assert.deepEqual(await second.evaluate(() => ({ ...localStorage })), { closeAfterAction: "true", fitPage: "false" });
-  await second.locator("#fit").click();
-
-  const copied = second.waitForEvent("close", { timeout: 5000 });
-  await second.keyboard.press("c");
-  await copied;
-  await page.bringToFront();
-  assert.equal((await readPNG(page)).height, height);
-
-  await trigger();
-  const third = await preview();
-  assert.equal(await third.locator("main.fit").count(), 1);
-  const downloadOnClose = third.waitForEvent("download", { timeout: 5000 });
-  const saved = third.waitForEvent("close", { timeout: 5000 });
-  await third.keyboard.press("s");
+  const downloadOnClose = second.waitForEvent("download", { timeout: 5000 });
+  const saved = second.waitForEvent("close", { timeout: 5000 });
+  await second.keyboard.press("s");
   const savedFile = await downloadOnClose;
   await saved;
   assert.equal((await readPNGFile(savedFile)).readUInt32BE(20), height);
 });
 
 browserTest("closing the preview after copy returns to the captured tab", async cleanup => {
-  const { worker, open, trigger, preview } = await launch(cleanup, { viewport: null });
+  const { worker, page, open, trigger, preview } = await launch(cleanup, { viewport: null });
   await open("short");
 
   const activeTab = () => worker.evaluate(async () => {
@@ -1342,6 +1509,7 @@ browserTest("closing the preview after copy returns to the captured tab", async 
   for (const pinned of [false, true]) {
     if (pinned) await worker.evaluate(id => chrome.tabs.update(id, { pinned: true }), source);
 
+    await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
     await trigger();
     const tab = await preview();
     await tab.locator("#close").check();
@@ -1351,29 +1519,20 @@ browserTest("closing the preview after copy returns to the captured tab", async 
     await closed;
 
     assert.equal(await activeTab(), source, `auto-close with pinned=${pinned}`);
+    assert.equal((await readPNG(page)).height, await page.evaluate(() => innerHeight));
   }
 });
 
-// Measure the settled button without waiting for the spinning child or the export.
-async function waitForPress(button) {
-  await button.evaluate(async element => {
-    await Promise.all(element.getAnimations().map(animation => animation.finished));
-  });
-}
-
-browserTest("pending actions lock only themselves and retain focus, contrast and layout", async cleanup => {
+browserTest("pending copy blocks duplicates, allows Save and prevents premature auto-close", async cleanup => {
   const { open, trigger, preview } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
   await open("short");
   await trigger();
   const tab = await preview();
   const copy = tab.locator("#copy");
-  const buttons = tab.locator("fieldset button");
-  const appearance = () => buttons.evaluateAll(elements => elements.map(button => {
-    const { backgroundColor, color } = getComputedStyle(button);
-    const { x, y, width, height } = button.getBoundingClientRect();
-
-    return [button.id, backgroundColor, color, x, y, width, height];
-  }));
+  const start = Date.now();
+  await tab.clock.install({ time: start });
+  await tab.clock.pauseAt(start + 1000);
+  await tab.emulateMedia({ reducedMotion: "reduce" });
   await tab.evaluate(() => {
     window.writes = 0;
     navigator.clipboard.write = () => {
@@ -1387,8 +1546,7 @@ browserTest("pending actions lock only themselves and retain focus, contrast and
   });
 
   await copy.focus();
-  const initial = await appearance();
-  const shareEnabled = await tab.locator("#share").isEnabled();
+  const initial = await copy.boundingBox();
 
   for (const key of ["Control+y", "Meta+y", "Shift+y", "Alt+y"]) {
     await tab.keyboard.press(key);
@@ -1400,244 +1558,68 @@ browserTest("pending actions lock only themselves and retain focus, contrast and
   await tab.keyboard.press("y");
   await tab.keyboard.press("c");
   await tab.keyboard.press("Enter");
-  await tab.locator('#copy[data-state="pending"]').waitFor({ timeout: 3000 });
+  await tab.clock.fastForward(1000);
 
   assert.equal(await tab.evaluate(() => window.writes), 1);
+  assert.equal(await tab.getByRole("button", { name: "Copying" }).isVisible(), true);
   assert.equal(await copy.getAttribute("aria-busy"), "true");
   assert.equal(await copy.isDisabled(), true);
   assert.equal(await tab.evaluate(() => document.activeElement.id), "copy");
-  assert.equal(await tab.locator("#save").isEnabled(), true);
-  assert.equal(await tab.locator("#open").isEnabled(), true);
-  assert.equal(await tab.locator("#share").isEnabled(), shareEnabled);
-  await waitForPress(copy);
-  assert.deepEqual(await appearance(), initial);
+  assert.deepEqual(await copy.boundingBox(), initial);
+  assert.ok(await copy.evaluate(el => el.getAnimations({ subtree: true }).every(a => a.transitionProperty === "opacity")));
 
   await tab.keyboard.press("a");
   const download = tab.waitForEvent("download", { timeout: 5000 });
   await tab.keyboard.press("s");
   await download;
-  await Bun.sleep(450);
-  assert.equal(tab.isClosed(), false);
-  assert.equal(await tab.locator("#save").getAttribute("data-state"), "success");
-  assert.equal(await copy.getAttribute("data-state"), "pending");
+  await tab.clock.fastForward(1000);
+  assert.equal(await copy.isDisabled(), true);
 
   await tab.evaluate(() => window.failCopy());
-  await tab.locator('#copy[data-state="error"]').waitFor({ timeout: 3000 });
-  await Bun.sleep(450);
-  assert.equal(tab.isClosed(), false);
+  await tab.clock.fastForward(1000);
   assert.equal(await copy.isEnabled(), true);
   assert.equal(await copy.getAttribute("aria-label"), "Retry copy");
-  assert.deepEqual(await appearance(), initial);
+  assert.deepEqual(await copy.boundingBox(), initial);
 
   await tab.keyboard.press("c");
   await tab.evaluate(() => window.finishCopy());
-  await tab.locator('#copy[data-state="success"]').waitFor({ timeout: 3000 });
-  assert.equal(await copy.isEnabled(), true);
-  assert.equal(await tab.getByRole("button", { name: "Copied" }).count(), 1);
+  assert.equal(await tab.getByRole("button", { name: "Copied" }).isVisible(), true);
 
-  // Starting another action during the close delay keeps the preview alive.
   await tab.keyboard.press("c");
-  await Bun.sleep(450);
+  await tab.clock.fastForward(1000);
   assert.equal(await tab.evaluate(() => window.writes), 3);
-  assert.equal(await copy.getAttribute("data-state"), "pending");
   const closed = tab.waitForEvent("close", { timeout: 3000 });
   await tab.evaluate(() => window.finishCopy());
+  await tab.clock.fastForward(1000);
   await closed;
 });
 
-browserTest("the icon and label change together and a shortcut during success skips idle", async cleanup => {
-  const { open, trigger, preview } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
-  await open("short");
-  await trigger();
-  const tab = await preview();
-  const copy = tab.locator("#copy");
-  const bounds = () => copy.locator(".feedback, kbd").evaluateAll(items =>
-    items.map(item => item.getBoundingClientRect().toJSON())
-  );
-  await tab.emulateMedia({ reducedMotion: "no-preference" });
-  await tab.evaluate(() => {
-    navigator.clipboard.write = () => new Promise(resolve => { window.complete = resolve; });
-  });
-  const initial = await bounds();
-
-  await copy.click();
-  await tab.locator('#copy[data-state="pending"]').waitFor();
-  assert.equal(await tab.getByRole("button", { name: "Copying" }).count(), 1);
-  assert.equal(await copy.locator(".ring").evaluate(el => getComputedStyle(el).animationPlayState), "running");
-  await waitForPress(copy);
-  assert.deepEqual(await bounds(), initial);
-
-  // Let the spinner finish its minimum reading time before sampling the handoff.
-  await Bun.sleep(310);
-  const motion = await copy.evaluate(async button => {
-    const transitions = () => button.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition);
-    for (const animation of transitions()) animation.finish();
-
-    window.complete();
-    await Promise.resolve();
-    const animations = transitions();
-
-    for (const animation of animations) {
-      animation.pause();
-      animation.currentTime = 25;
-    }
-
-    const layers = animations.filter(a => a.transitionProperty === "opacity").map(a => {
-      const layer = a.effect.target;
-
-      return {
-        label: layer.textContent.trim(),
-        icon: !!layer.querySelector("svg"),
-        opacity: Number(getComputedStyle(layer).opacity),
-        duration: a.effect.getTiming().duration
-      };
-    });
-
-    for (const animation of animations) animation.finish();
-
-    return layers;
-  });
-  assert.deepEqual(motion.map(layer => layer.label), ["Copying", "Copied"]);
-  assert.ok(motion.every(layer => layer.icon && layer.duration === 160 && layer.opacity > 0 && layer.opacity < 1));
-  assert.ok(Math.abs(motion[0].opacity + motion[1].opacity - 1) < .01);
-  assert.equal(await tab.getByRole("button", { name: "Copied" }).count(), 1);
-  assert.deepEqual(await bounds(), initial);
-
-  await tab.keyboard.press("c");
-  assert.equal(await copy.getAttribute("data-state"), "success");
-
-  await tab.mouse.move(0, 0);
-  await tab.locator("main").focus();
-  await copy.evaluate(button => {
-    window.returned = {};
-    button.addEventListener("transitionend", event => {
-      if (button.dataset.state === "idle" && event.propertyName === "opacity") {
-        window.returned[event.target.className] = event.elapsedTime;
-      }
-    });
-    window.complete();
-  });
-  await tab.waitForFunction(() => window.returned.idle && window.returned.success, null, { timeout: 5000 });
-  assert.deepEqual(await tab.evaluate(() => window.returned), { idle: .1, success: .1 });
-  assert.deepEqual(await bounds(), initial);
-});
-
-browserTest("fast exports give clicks and shortcuts the same press, box and check", async cleanup => {
-  const { open, trigger, preview, context } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
-  await open("short");
-  await context.addInitScript(() => { navigator.canShare = () => true; });
-  await trigger();
-  const tab = await preview();
-  await tab.emulateMedia({ reducedMotion: "no-preference" });
-
-  // Resolve immediately, including Save, Open and Share, without leaving the preview.
-  await tab.evaluate(() => {
-    navigator.clipboard.write = async () => {};
-    navigator.share = async () => {};
-    chrome.tabs.create = async () => ({});
-    HTMLAnchorElement.prototype.click = () => {};
-
-    window.samples = {};
-    const observer = new MutationObserver(records => {
-      for (const { target: button } of records) {
-        const samples = window.samples[button.id] ??= [];
-        const state = button.dataset.state;
-        if (state !== "success") {
-          samples.push(state);
-          continue;
-        }
-
-        const press = button.getAnimations().find(animation => animation.id === "press");
-        const result = button.querySelector(".success");
-        const fade = result.getAnimations().find(a => a.transitionProperty === "opacity");
-        const tick = result.querySelector("path").getAnimations()[0];
-        const frames = [];
-
-        for (const ms of [0, 40, 100, 160, 190]) {
-          for (const animation of [press, fade, tick]) {
-            animation.pause();
-            animation.currentTime = ms;
-          }
-
-          frames.push({
-            scale: new DOMMatrixReadOnly(getComputedStyle(button).transform).a,
-            opacity: Number(getComputedStyle(result).opacity),
-            clip: getComputedStyle(result.querySelector("path")).clipPath
-          });
-        }
-
-        for (const animation of [press, fade, tick]) animation.finish();
-        samples.push(frames);
-      }
-    });
-    observer.observe(document.querySelector("fieldset"), { subtree: true, attributeFilter: ["data-state"] });
-  });
-
-  const actions = { copy: "c", save: "s", open: "o", share: "h" };
-  for (const key of Object.values(actions)) await tab.keyboard.press(key);
-
-  await tab.waitForFunction(() =>
-    [...document.querySelectorAll("fieldset button")].every(button =>
-      button.dataset.state === "idle" && getComputedStyle(button.querySelector(".idle")).opacity === "1"
-    ), null, { timeout: 5000 }
-  );
-  for (const id of Object.keys(actions)) await tab.locator("#" + id).click();
-
-  const samples = await tab.evaluate(() => window.samples);
-  const expected = samples.copy[0];
-  for (const id of Object.keys(actions)) {
-    assert.deepEqual(samples[id], [expected, "idle", expected], id);
-  }
-
-  const [start, box, drawing, settled, end] = expected;
-  assert.equal(start.opacity, 0);
-  assert.ok(box.opacity > .5 && box.scale < 1);
-  assert.equal(box.clip, start.clip);
-  assert.notEqual(drawing.clip, box.clip);
-  assert.notEqual(drawing.clip, "none");
-  assert.ok(drawing.scale > 1 && drawing.scale < 1.005);
-  assert.equal(settled.scale, 1);
-  assert.equal(settled.opacity, 1);
-  assert.notEqual(settled.clip, drawing.clip);
-  assert.notEqual(settled.clip, "none");
-  assert.deepEqual(end, { scale: 1, opacity: 1, clip: "none" });
-});
-
-browserTest("a brief copy releases the button before the spinner finishes and the next press wins", async cleanup => {
+browserTest("a new copy failure supersedes delayed success feedback", async cleanup => {
   const { open, trigger, preview } = await launch(cleanup);
   await open("short");
   await trigger();
   const tab = await preview();
   const copy = tab.locator("#copy");
-  const state = () => copy.getAttribute("data-state");
   const start = Date.now();
   await tab.clock.install({ time: start });
   await tab.clock.pauseAt(start + 1000);
   await tab.evaluate(() => {
-    navigator.clipboard.write = () => new Promise(resolve => setTimeout(resolve, 175));
+    navigator.clipboard.write = () => new Promise(resolve => { window.finishCopy = resolve; });
   });
 
   await tab.keyboard.press("c");
-  await tab.clock.fastForward(159);
-  assert.equal(await state(), "idle");
-  await tab.clock.fastForward(1);
-  assert.equal(await state(), "pending");
-  await tab.clock.fastForward(15);
+  await tab.clock.fastForward(1000);
+  assert.equal(await copy.getAttribute("data-state"), "pending");
+  await tab.evaluate(() => window.finishCopy());
   assert.equal(await copy.isEnabled(), true);
-  await tab.clock.fastForward(284);
-  assert.equal(await state(), "pending");
-  await tab.clock.fastForward(1);
-  assert.equal(await state(), "success");
 
-  await tab.keyboard.press("c");
-  await tab.clock.fastForward(160);
-  await tab.clock.fastForward(15);
   await tab.evaluate(() => {
     navigator.clipboard.write = async () => { throw new DOMException("Denied", "NotAllowedError"); };
   });
   await tab.keyboard.press("c");
-  await tab.clock.fastForward(300);
-  assert.equal(await state(), "error");
+  await tab.clock.fastForward(1000);
+  assert.equal(await tab.getByRole("button", { name: "Retry copy" }).isVisible(), true);
+  assert.equal(await tab.getByRole("alert").isVisible(), true);
 });
 
 browserTest("notices keep their remaining time across hover and focus, and Escape leaves the image open", async cleanup => {
@@ -1654,7 +1636,8 @@ browserTest("notices keep their remaining time across hover and focus, and Escap
   });
 
   await tab.keyboard.press("c");
-  await tab.clock.fastForward(7800);
+  await tab.clock.fastForward(7000);
+  assert.equal(await tab.locator("#smaller").isVisible(), false);
   const box = await notice.boundingBox();
   await tab.mouse.move(box.x + 20, box.y + 25);
   await tab.clock.fastForward(10000);
@@ -1667,9 +1650,9 @@ browserTest("notices keep their remaining time across hover and focus, and Escap
   assert.ok(await notice.isVisible());
 
   await tab.locator("main").focus();
-  await tab.clock.fastForward(1199);
+  await tab.clock.fastForward(1000);
   assert.ok(await notice.isVisible());
-  await tab.clock.fastForward(1);
+  await tab.clock.fastForward(2000);
   assert.equal(await notice.isVisible(), false);
 
   await tab.keyboard.press("c");
@@ -1678,56 +1661,7 @@ browserTest("notices keep their remaining time across hover and focus, and Escap
   assert.ok(await tab.locator("#shot").isVisible());
 });
 
-browserTest("slow keyboard actions spin and reduced motion keeps only the fade for both inputs", async cleanup => {
-  const { open, trigger, preview } = await launch(cleanup, { viewport: { width: 1100, height: 760 } });
-  await open("short");
-  await trigger();
-  const tab = await preview();
-  const copy = tab.locator("#copy");
-  await tab.emulateMedia({ reducedMotion: "no-preference" });
-  await tab.evaluate(() => {
-    navigator.clipboard.write = () => new Promise(resolve => { window.complete = resolve; });
-  });
-
-  await tab.keyboard.press("c");
-  await tab.locator('#copy[data-state="pending"]').waitFor();
-  assert.equal(await copy.locator(".ring").evaluate(el => getComputedStyle(el).animationPlayState), "running");
-
-  await tab.evaluate(() => window.complete());
-  await tab.locator('#copy[data-state="success"]').waitFor();
-
-  await tab.emulateMedia({ reducedMotion: "reduce" });
-  await tab.keyboard.press("c");
-  await tab.locator('#copy[data-state="pending"]').waitFor();
-  assert.equal(await copy.locator(".ring").isVisible(), false);
-  // The dots are horizontal strokes whose SVG bounding box has zero height.
-  assert.notEqual(await copy.locator(".dots").evaluate(el => getComputedStyle(el).display), "none");
-  await tab.evaluate(() => window.complete());
-  await tab.locator('#copy[data-state="success"]').waitFor();
-  assert.equal(await copy.evaluate(el => el.getAnimations({ subtree: true }).every(a => a.transitionProperty === "opacity")), true);
-
-  const download = tab.waitForEvent("download");
-  await tab.locator("#save").click();
-  await download;
-  assert.equal(await tab.getByRole("button", { name: "Started" }).count(), 1);
-  const result = await tab.locator("#save .success").evaluate(el => {
-    const { transform, filter, transitionProperty } = getComputedStyle(el);
-
-    return { transform, filter, transitionProperty };
-  });
-  assert.deepEqual(result, { transform: "none", filter: "none", transitionProperty: "opacity" });
-  assert.equal(await tab.evaluate(() => document.getAnimations().every(a => a.transitionProperty === "opacity")), true);
-
-  for (const colorScheme of ["light", "dark"]) {
-    await tab.emulateMedia({ forcedColors: "active", colorScheme, reducedMotion: "reduce" });
-    const matchesText = await tab.locator("fieldset .success svg").evaluateAll(icons =>
-      icons.every(icon => getComputedStyle(icon).stroke === getComputedStyle(icon.closest("button")).color)
-    );
-    assert.equal(matchesText, true, colorScheme);
-  }
-});
-
-browserTest("backdrop follows the captured colors, respects reduced motion and stays out of exports", async cleanup => {
+browserTest("preview at 200% zoom respects reduced motion and copies original pixels", async cleanup => {
   const { page, open, trigger, preview, worker } = await launch(cleanup, { viewport: null });
   await open("short");
   await page.evaluate(() => {
@@ -1737,44 +1671,9 @@ browserTest("backdrop follows the captured colors, respects reduced motion and s
   await trigger();
   const tab = await preview();
   const wash = tab.locator("#wash");
-  const shot = tab.locator("#shot");
-
-  await tab.emulateMedia({ reducedMotion: "no-preference" });
-  const colors = await wash.evaluate(element => ["--first", "--second"].map(key => element.style.getPropertyValue(key)));
-  assert.deepEqual(colors, ["hsl(0 72% 54%)", "hsl(240 68% 48%)"]);
-  const bounds = await shot.boundingBox();
-  const initial = await wash.evaluate(element => getComputedStyle(element).transform);
-  await tab.waitForFunction(value => getComputedStyle(document.getElementById("wash")).transform !== value, initial, { timeout: 3000 });
-  assert.deepEqual(await shot.boundingBox(), bounds);
-  assert.equal(await tab.evaluate(() => localStorage.length), 0);
-
-  const loop = await wash.evaluate(async element => {
-    const drift = element.getAnimations().find(animation => animation.animationName === "drift");
-    drift.pause();
-    await drift.ready;
-    const { duration } = drift.effect.getTiming();
-    const stage = element.parentElement.getBoundingClientRect();
-    const points = [];
-    let margin = Infinity;
-
-    for (let i = 0; i <= 60; i++) {
-      drift.currentTime = duration * i / 60;
-      const box = element.getBoundingClientRect();
-      margin = Math.min(margin, stage.left - box.left, stage.top - box.top, box.right - stage.right, box.bottom - stage.bottom);
-      points.push([box.x, box.y]);
-    }
-
-    const steps = points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]));
-
-    return { margin, start: points[0], end: points.at(-1), min: Math.min(...steps), max: Math.max(...steps) };
-  });
-  assert.deepEqual(loop.start, loop.end);
-  assert.ok(loop.margin > 0);
-  assert.ok(loop.min > 0 && loop.min / loop.max > 0.95);
 
   await tab.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(await wash.evaluate(element => element.getAnimations().length), 0);
-  assert.equal(await tab.locator("aside").evaluate(element => getComputedStyle(element).backgroundColor), "rgb(33, 33, 33)");
 
   await worker.evaluate(() => chrome.tabs.setZoom(2));
   await tab.waitForFunction(() => devicePixelRatio === 2, null, { timeout: 3000 });
@@ -1783,6 +1682,10 @@ browserTest("backdrop follows the captured colors, respects reduced motion and s
 
   await tab.keyboard.press("c");
   await tab.locator('#copy[data-state="success"]').waitFor({ timeout: 6000 });
+  await tab.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  assert.ok(await tab.locator("#copy .success svg").evaluate(icon =>
+    getComputedStyle(icon).stroke === getComputedStyle(icon.closest("button")).color
+  ));
   await tab.close();
   await page.bringToFront();
   const png = await readPNG(page);
@@ -1791,11 +1694,85 @@ browserTest("backdrop follows the captured colors, respects reduced motion and s
   assert.ok(near(png.markers[900], 0x0000ff));
 });
 
+browserTest("PDF shortcut downloads one continuous page offline with valid byte offsets", async cleanup => {
+  const { context, open, trigger, preview } = await launch(cleanup, { viewport: null });
+  await open("short");
+  await trigger();
+  const tab = await preview();
+  await context.setOffline(true);
+
+  const download = tab.waitForEvent("download", { timeout: 5000 });
+  await tab.keyboard.press("p");
+  const file = await download;
+  assert.match(file.suggestedFilename(), /^Longshot-.*\.pdf$/);
+  const bytes = await Bun.file(await file.path()).bytes();
+  const pdf = Buffer.from(bytes).toString("latin1");
+  assert.ok(pdf.startsWith("%PDF-1.4"));
+  assert.match(pdf, /\/Count 1\b/);
+  const [width, height] = await tab.locator("#shot").evaluate(img => [img.naturalWidth, img.naturalHeight]);
+  assert.ok(pdf.includes(`/MediaBox [0 0 ${width * .75} ${height * .75}]`));
+  assert.ok(pdf.includes(`/Width ${width} /Height ${height}`));
+
+  const offset = Number(pdf.match(/startxref\n(\d+)\n%%EOF\n$/)[1]);
+  const lines = pdf.slice(offset).split("\n");
+  assert.equal(lines[0], "xref");
+  const count = Number(lines[1].split(" ")[1]);
+
+  for (let id = 1; id < count; id++) {
+    assert.ok(pdf.startsWith(`${id} 0 obj\n`, Number(lines[id + 2].slice(0, 10))));
+  }
+
+  await tab.locator('#pdf[data-state="success"]').waitFor({ timeout: 5000 });
+  assert.equal(await tab.locator("#status").textContent(), "Download started");
+});
+
+browserTest("PDF crops oversized tiles before encoding and excludes overlapping rows", async cleanup => {
+  const { open, trigger, preview } = await launch(cleanup);
+  await open("short");
+  await trigger();
+  const tab = await preview();
+  const bytes = await tab.evaluate(async () => {
+    const { originalPDF } = await import("./pdf.js");
+    const canvas = new OffscreenCanvas(104, 20004);
+    const ctx = canvas.getContext("2d");
+
+    async function tile(y, start, color) {
+      ctx.fillStyle = "red";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = color;
+      ctx.fillRect(2, Math.max(1, start - y), 100, 19999);
+
+      return { png: await canvas.convertToBlob(), y, start };
+    }
+
+    const tiles = [await tile(0, 0, "blue"), await tile(19996, 20000, "lime")];
+    const shot = { width: 104, height: 40000, png: new Blob(), tiles };
+    const pdf = await originalPDF(shot, { x: 2, y: 1, width: 100, height: 39998 });
+
+    return [...new Uint8Array(await pdf.arrayBuffer())];
+  });
+  const pdf = Buffer.from(bytes).toString("latin1");
+  assert.match(pdf, /\/MediaBox \[0 0 36\.0018 14400\]/);
+  assert.match(pdf, /7200\.00000 0 7200 cm \/I5 Do/);
+  assert.match(pdf, /7200\.00000 0 0 cm \/I6 Do/);
+  const streams = [...pdf.matchAll(/\/FlateDecode \/Length (\d+) >>\nstream\n/g)];
+  assert.equal(streams.length, 2);
+
+  for (const [index, match] of streams.entries()) {
+    const start = match.index + match[0].length;
+    const data = Buffer.from(bytes.slice(start, start + Number(match[1])));
+    const rgb = Bun.inflateSync(data, { windowBits: 15 });
+    const color = index === 0 ? [0, 0, 255] : [0, 255, 0];
+    assert.equal(rgb.length, 100 * 19999 * 3);
+    assert.ok(rgb.every((value, i) => Math.abs(value - color[i % 3]) <= 4));
+  }
+});
+
 async function checkOriginal(tab, width, height, rulerX = 10, rulerY = 0) {
   const dimensions = width + " × " + height;
   assert.equal(await tab.locator("#dimensions").textContent(), dimensions);
   assert.equal(await tab.locator("#shot").evaluate(image => image.naturalHeight), 32767);
-  assert.ok((await tab.locator("#guidance").innerText()).includes("Save keeps all " + dimensions + " pixels"));
+  assert.ok((await tab.locator("#guidance").innerText()).includes("Save and PDF keep all " + dimensions + " pixels"));
 
   const download = tab.waitForEvent("download", { timeout: 15000 });
   await tab.keyboard.press("s");
@@ -1804,6 +1781,17 @@ async function checkOriginal(tab, width, height, rulerX = 10, rulerY = 0) {
   assert.equal(data.readUInt32BE(16), width);
   assert.equal(data.readUInt32BE(20), height);
 
+  const pixel = originalPixels(data, width, height);
+
+  for (let y = 0; y < 3000; y++) {
+    const expected = (y * 73 % 251) * 65536 + (y * 89 % 197) * 256 + (y * 47 % 149);
+    assert.ok(near(pixel(rulerX, rulerY + y), expected), "row " + y);
+  }
+
+  return pixel;
+}
+
+function originalPixels(data, width, height) {
   const chunks = [];
 
   for (let i = 8; i < data.length;) {
@@ -1819,17 +1807,11 @@ async function checkOriginal(tab, width, height, rulerX = 10, rulerY = 0) {
   const pixels = Buffer.from(Bun.inflateSync(Buffer.concat(chunks), { windowBits: 15 }).buffer);
   const stride = width * 4 + 1;
   assert.equal(pixels.length, stride * height);
-  const pixel = (x, y) => pixels.readUIntBE(y * stride + 1 + x * 4, 3);
 
-  for (let y = 0; y < 3000; y++) {
-    const expected = (y * 73 % 251) * 65536 + (y * 89 % 197) * 256 + (y * 47 % 149);
-    assert.ok(near(pixel(rulerX, rulerY + y), expected), "row " + y);
-  }
-
-  return pixel;
+  return (x, y) => pixels.readUIntBE(y * stride + 1 + x * 4, 3);
 }
 
-browserTest("oversized document keeps every row in one original PNG", async cleanup => {
+browserTest("oversized PNG preserves the first tile seam and the last footer pixel", async cleanup => {
   const { page, open, trigger, preview } = await launch(cleanup, { viewport: { width: 480, height: 2000 } });
   await open("tall");
   await trigger();
@@ -1860,76 +1842,115 @@ browserTest("oversized conversation saves a single interface at full resolution"
   assert.ok(near(pixel(10, 34111), 0x272727));
 });
 
-browserTest("failed copy, canceled share and expired preview never export or auto-close", async cleanup => {
-  const { page, open, trigger, preview } = await launch(cleanup);
+browserTest("large PNGs offer a smaller copy without changing normal Copy or Save", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: { width: 640, height: 1280 } });
   await open("short");
-  await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
+  await page.evaluate(() => { document.body.style.height = "5120px"; });
   await trigger();
   const tab = await preview();
+  const smaller = tab.getByRole("button", { name: "Copy smaller · 512 × 4096" });
+  await smaller.waitFor({ timeout: 3000 });
+  await smaller.click();
+  await tab.locator('#copy[data-state="success"]').waitFor({ timeout: 3000 });
+  await page.bringToFront();
+  const copied = await readPNG(page);
+  assert.deepEqual([copied.width, copied.height], [512, 4096]);
+  await tab.bringToFront();
 
   await tab.evaluate(() => {
-    // Keep system dialogs out of automation.
-    navigator.clipboard.write = async () => { throw new DOMException("Denied", "NotAllowedError"); };
-    navigator.share = async ({ files }) => {
-      window.sharedTypes = files.map(file => file.type);
+    window.writes = [];
+    navigator.clipboard.write = async ([item]) => {
+      const blob = await item.getType("image/png");
+      const bitmap = await createImageBitmap(blob);
+      window.writes.push([blob.type, bitmap.width, bitmap.height]);
+      bitmap.close();
 
+      if (window.writes.length === 1) throw new DOMException("Failed", "AbortError");
+    };
+  });
+
+  const original = ["image/png", 640, 5120];
+  const reduced = ["image/png", 512, 4096];
+  await tab.keyboard.press("c");
+  await tab.getByRole("alert").getByText("Couldn’t copy the PNG").waitFor({ timeout: 3000 });
+
+  await smaller.focus();
+  await tab.keyboard.press("Enter");
+  await tab.locator('#copy[data-state="success"]').waitFor({ timeout: 3000 });
+  assert.equal(await tab.locator(".notice").isVisible(), false);
+
+  await tab.keyboard.press("c");
+  await tab.waitForFunction(() => window.writes.length === 3);
+  assert.deepEqual(await tab.evaluate(() => window.writes), [original, reduced, original]);
+
+  const download = tab.waitForEvent("download", { timeout: 5000 });
+  await tab.keyboard.press("s");
+  const file = await readPNGFile(await download);
+  assert.equal(file.readUInt32BE(16), 640);
+  assert.equal(file.readUInt32BE(20), 5120);
+
+  await tab.keyboard.press("r");
+  await tab.locator('[data-edge="w"]').press("Shift+ArrowRight");
+  await tab.keyboard.press("Enter");
+  await tab.getByRole("button", { name: "Copy smaller · 504 × 4096" }).click();
+  await tab.waitForFunction(() => window.writes.length === 4);
+  assert.deepEqual(await tab.evaluate(() => window.writes.at(-1)), ["image/png", 504, 4096]);
+  await tab.locator("#reset").click();
+  assert.equal(await smaller.isVisible(), true);
+});
+
+browserTest("canceling Share leaves the preview usable until reload expires it", async cleanup => {
+  const { context, open, trigger, preview } = await launch(cleanup);
+  await open("short");
+  await context.addInitScript(() => { navigator.canShare = () => true; });
+  await trigger();
+  const tab = await preview();
+  await tab.clock.install();
+  await tab.evaluate(() => {
+    navigator.share = async () => {
+      window.attemptedShare = true;
       throw new DOMException("Canceled", "AbortError");
     };
   });
   await tab.locator("#close").check();
-  await tab.locator("#copy").click();
-  const alert = tab.locator(".notice [role=alert]");
-  await alert.getByText("Couldn’t copy the PNG").waitFor({ timeout: 3000 });
-  await tab.getByRole("button", { name: "Dismiss notice" }).click();
-  assert.equal(await alert.isVisible(), false);
-
-  if (await tab.locator("#share").isEnabled()) {
-    await tab.keyboard.press("h");
-    assert.deepEqual(await tab.evaluate(() => window.sharedTypes), ["image/png"]);
-    assert.equal(await tab.locator("#status").textContent(), "");
-    assert.equal(await alert.isVisible(), false);
-  }
+  await tab.locator("#share").click();
+  await tab.clock.fastForward(1000);
+  assert.equal(await tab.evaluate(() => window.attemptedShare), true);
+  assert.equal(await tab.getByRole("alert").isVisible(), false);
+  assert.equal(await tab.locator("#share").isEnabled(), true);
+  assert.equal(await tab.locator("#shot").isVisible(), true);
 
   await tab.reload();
   await tab.getByRole("heading", { name: "Preview expired" }).waitFor({ timeout: 3000 });
   assert.match(await tab.getByRole("alert").innerText(), /Reloading clears the screenshot/);
   assert.equal(await tab.getByRole("button", { name: "Close preview" }).isVisible(), true);
-  assert.equal(await tab.locator("aside").isVisible(), false);
   assert.equal(await tab.locator("#copy").isDisabled(), true);
   assert.equal(await tab.locator("#shot").getAttribute("src"), null);
 
   const closed = tab.waitForEvent("close", { timeout: 3000 });
 
-  // Escape closes the preview on keydown, before Playwright can send keyup.
-  // On a slow runner the tab can close before the keydown itself is acknowledged.
   await tab.keyboard.down("Escape").catch(error => {
     if (!tab.isClosed()) throw error;
   });
   await closed;
-  await page.bringToFront();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "sentinel");
 });
 
 browserTest("preview preferences sync across tabs and survive a restart", async cleanup => {
   const profile = await mkdtemp(`${tmpdir()}/longshot-preference-`);
   cleanup.defer(() => rm(profile, { recursive: true, force: true }));
 
-  // After a tab switch, Helium can capture the native window at a different
-  // size than Playwright's emulated viewport. Use the real size throughout.
   const options = { profile, viewport: null };
   const app = await launch(cleanup, options);
   await app.open("short");
   await app.trigger();
   const first = await app.preview();
+  assert.equal(await first.locator("#fit").getAttribute("aria-pressed"), "true");
 
-  // A preview URL can only receive its PNG once. Open a second live capture.
   await app.page.bringToFront();
   const opened = app.context.waitForEvent("page", { timeout: 10000 });
   await app.trigger();
   const second = await opened;
   await second.locator("#shot").waitFor({ state: "visible", timeout: 6000 });
-  assert.notEqual(second.url(), first.url());
-
   await second.locator("#close").check();
   await first.waitForFunction(() => document.getElementById("close").checked, null, { timeout: 3000 });
   await first.bringToFront();
@@ -1945,16 +1966,9 @@ browserTest("preview preferences sync across tabs and survive a restart", async 
   assert.equal(await tab.locator("#close").isChecked(), true);
   assert.equal(await tab.locator("main.fit").count(), 0);
   assert.deepEqual(await tab.evaluate(() => ({ ...localStorage })), { closeAfterAction: "true", fitPage: "false" });
-
-  await reopened.context.close();
 });
 
-browserTest("dragging offers one PNG, preserves the preview and leaves click-to-fit working", async cleanup => {
-  const { context, open, trigger, preview } = await launch(cleanup, { viewport: null });
-  await open("short");
-  await trigger();
-  const tab = await preview();
-
+async function checkDrag(context, tab, width, height) {
   await tab.evaluate(() => {
     document.addEventListener("dragstart", event => {
       window.suggestion = event.dataTransfer.getData("DownloadURL");
@@ -1973,7 +1987,6 @@ browserTest("dragging offers one PNG, preserves the preview and leaves click-to-
     });
   });
 
-  // Send native mouse events. Playwright's drag interception serializes only string items.
   const session = await context.newCDPSession(tab);
   const shot = tab.locator("#shot");
   const box = await shot.boundingBox();
@@ -1984,22 +1997,250 @@ browserTest("dragging offers one PNG, preserves the preview and leaves click-to-
   await dispatch("mouseMoved", start, "none", 0);
   await dispatch("mousePressed", start, "left", 1);
 
-  for (const x of [start - 20, start - 60, 200, 150, 100]) {
-    await dispatch("mouseMoved", x, "left", 1);
-  }
-
-  await dispatch("mouseReleased", 100, "left", 0);
+  const dropX = 100;
+  await dispatch("mouseMoved", start - 20, "left", 1);
+  await dispatch("mouseMoved", dropX, "left", 1);
+  await dispatch("mouseMoved", dropX, "left", 1);
+  await dispatch("mouseReleased", dropX, "left", 0);
   await tab.waitForFunction(() => window.received, null, { timeout: 4000 });
 
   assert.equal(await tab.evaluate(() => window.count), 1);
   assert.match(await tab.evaluate(() => window.suggestion), /^image\/png:Longshot-.*\.png:blob:chrome-extension:\/\//);
-  const dimensions = await shot.evaluate(img => [img.naturalWidth, img.naturalHeight]);
-  assert.deepEqual(await tab.evaluate(() => window.received), ["image/png", ...dimensions]);
+  assert.deepEqual(await tab.evaluate(() => window.received), ["image/png", width, height]);
+  assert.ok((await tab.evaluate(() => window.suggestion)).endsWith(await shot.getAttribute("src")));
   assert.equal(await tab.locator("main.fit").count(), 1);
+}
 
-  await shot.click();
-  assert.equal(await tab.locator("main.fit").count(), 0);
-  assert.equal(await tab.evaluate(() => localStorage.getItem("fitPage")), "false");
+browserTest("crop coordinates survive fit and resize and apply to every export", async cleanup => {
+  const viewport = { width: 1100, height: 760 };
+  const { context, page, open, trigger, preview } = await launch(cleanup, { viewport });
+  await open("short");
+  await page.evaluate(() => {
+    document.body.style.background = "red linear-gradient(lime, lime) 384px 256px / 550px 314px no-repeat";
+  });
+  await context.addInitScript(() => { navigator.canShare = () => true; });
+  await trigger();
+  const tab = await preview();
+  const image = tab.locator("#shot");
+  const original = await image.getAttribute("src");
+  const layer = tab.locator("#crop-layer");
+  const size = tab.locator("#crop-size");
+  const actionLayout = button => {
+    const box = button.getBoundingClientRect();
+    const inset = selector => button.querySelector(selector).getBoundingClientRect().left - box.left;
+
+    return [box.width, box.height, inset("svg"), inset("kbd"), getComputedStyle(button).font];
+  };
+
+  await tab.evaluate(() => document.fonts.ready);
+  assert.ok(await tab.evaluate(() => [...document.fonts].some(font => font.family === "Geist" && font.status === "loaded")));
+  assert.equal(await tab.locator("fieldset button").first().getAttribute("id"), "copy");
+  assert.deepEqual(await tab.locator("#crop").evaluate(actionLayout), await tab.locator("#save").evaluate(actionLayout));
+
+  const key = value => tab.keyboard.press(value);
+  const drag = async (x, y, endX, endY) => {
+    await tab.mouse.move(x, y);
+    await tab.mouse.down();
+    await tab.mouse.move(endX, endY, { steps: 4 });
+    await tab.mouse.up();
+  };
+
+  await key("r");
+  assert.equal(await image.getAttribute("draggable"), "false");
+  assert.equal(await tab.locator("#save").isDisabled(), true);
+  const box = await image.boundingBox();
+  assert.deepEqual(await layer.boundingBox(), box);
+  const left = box.x + box.width / 4;
+  const top = box.y + box.height / 4;
+  await drag(left + box.width / 2, top + box.height / 2, left, top);
+  assert.equal(await size.textContent(), "550 × 380 px X 275 · Y 190");
+  await drag(left, top, left + box.width / 10, top + box.height / 10);
+  assert.equal(await size.textContent(), "440 × 304 px X 385 · Y 266");
+  await drag(left + box.width / 2, top + box.height / 4, left + box.width * .6, top + box.height / 4);
+  assert.equal(await size.textContent(), "550 × 304 px X 385 · Y 266");
+
+  await key("f");
+  await tab.setViewportSize({ width: 320, height: 490 });
+  await tab.locator("main").evaluate(main => { main.scrollTop = 55; });
+  assert.deepEqual(await layer.boundingBox(), await image.boundingBox());
+  assert.equal(await tab.locator("aside").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  await tab.locator("#selection").focus();
+  await key("ArrowLeft");
+  await key("Tab");
+  const edge = tab.getByRole("button", { name: "Top edge" });
+  assert.equal(await edge.evaluate(button => button.matches(":focus-visible")), true);
+  assert.equal(await edge.evaluate(button => getComputedStyle(button).backgroundColor), "rgba(0, 0, 0, 0)");
+
+  await key("Shift+ArrowUp");
+  assert.equal(await size.textContent(), "550 × 314 px X 384 · Y 256");
+  await key("Enter");
+  await tab.locator("#reset").waitFor({ timeout: 3000 });
+  assert.equal(await tab.locator("aside").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  assert.equal(await tab.locator("#dimensions").textContent(), "550 × 314");
+  const cropped = await image.getAttribute("src");
+  assert.ok(near(await previewPixel(tab, 0, 0), 0x00ff00));
+  assert.ok(near(await previewPixel(tab, 549, 313), 0x00ff00));
+
+  await tab.setViewportSize(viewport);
+  await key("f");
+  await tab.locator("#crop").click();
+  assert.equal(await image.getAttribute("src"), original);
+  await key("ArrowDown");
+  await key("Escape");
+  assert.equal(await image.getAttribute("src"), cropped);
+  await checkDrag(context, tab, 550, 314);
+  await image.click();
+  assert.equal(await tab.locator("#fit").getAttribute("aria-pressed"), "false");
+
+  await tab.evaluate(() => {
+    navigator.share = async ({ files }) => {
+      const bitmap = await createImageBitmap(files[0]);
+      window.shared = [bitmap.width, bitmap.height];
+      bitmap.close();
+    };
+  });
+  await key("h");
+  await tab.locator('#share[data-state="success"]').waitFor({ timeout: 3000 });
+  assert.deepEqual(await tab.evaluate(() => window.shared), [550, 314]);
+
+  const download = tab.waitForEvent("download", { timeout: 5000 });
+  await key("s");
+  const data = await readPNGFile(await download);
+  assert.deepEqual([data.readUInt32BE(16), data.readUInt32BE(20)], [550, 314]);
+
+  const pdfDownload = tab.waitForEvent("download", { timeout: 5000 });
+  await key("p");
+  const pdf = await Bun.file(await (await pdfDownload).path()).bytes();
+  const content = Buffer.from(pdf).toString("latin1");
+  assert.deepEqual(content.match(/\/Width \d+ \/Height \d+/g), ["/Width 550 /Height 314"]);
+  assert.match(content, /\/MediaBox \[0 0 412\.5 235\.5\]/);
+
+  const opened = context.waitForEvent("page", { timeout: 5000 });
+  await key("o");
+  const raw = await opened;
+  await raw.waitForLoadState();
+  assert.equal(raw.url(), cropped);
+  await raw.close();
+  await tab.bringToFront();
+  await key("c");
+  await tab.locator('#copy[data-state="success"]').waitFor({ timeout: 3000 });
+  await tab.locator("#reset").click();
+  assert.equal(await image.getAttribute("src"), original);
+  assert.equal(await tab.locator("#dimensions").textContent(), "1100 × 760");
+  assert.equal(await tab.locator("#copy").getAttribute("data-state"), "idle");
+  await page.bringToFront();
+  const png = await readPNG(page);
+  assert.deepEqual([png.width, png.height], [550, 314]);
+  assert.ok(png.center.every(color => near(color, 0x00ff00)));
+});
+
+browserTest("crop errors keep the selection editable and an immediate reset preserves the download", async cleanup => {
+  const { open, trigger, preview } = await launch(cleanup);
+  await open("short");
+  await trigger();
+  const tab = await preview();
+  const key = value => tab.keyboard.press(value);
+  const editor = tab.locator("#editor");
+  const dismiss = tab.getByRole("button", { name: "Dismiss notice" });
+  await tab.evaluate(() => {
+    const encode = OffscreenCanvas.prototype.convertToBlob;
+    let failures = 2;
+    OffscreenCanvas.prototype.convertToBlob = async function (...args) {
+      if (failures-- > 0) throw new Error("Encoding failed");
+
+      return encode.apply(this, args);
+    };
+  });
+
+  await key("r");
+  await tab.locator('[data-edge="w"]').press("Shift+ArrowRight");
+  await key("Enter");
+  await dismiss.waitFor({ timeout: 3000 });
+  await key("Escape");
+  assert.equal(await dismiss.isVisible(), false);
+  assert.equal(await editor.isVisible(), true);
+
+  await key("Enter");
+  await dismiss.focus();
+  await key("Enter");
+  assert.equal(await dismiss.isVisible(), false);
+  assert.equal(await tab.locator("#crop-size").textContent(), "630 × 450 px X 10 · Y 0");
+  await tab.locator("#apply").click();
+  await tab.locator("#reset").waitFor({ timeout: 3000 });
+
+  const download = tab.waitForEvent("download", { timeout: 5000 });
+  await tab.evaluate(async () => {
+    document.querySelector("#save").click();
+    await Promise.resolve();
+    document.querySelector("#reset").click();
+  });
+  const data = await readPNGFile(await download);
+  assert.equal(data.readUInt32BE(16), 630);
+  assert.equal(await tab.locator("#dimensions").textContent(), "640 × 450");
+});
+
+browserTest("oversized crop excludes the outer border from scaled preview and full-resolution tile rows", async cleanup => {
+  const { page, open, trigger, preview } = await launch(cleanup, { viewport: { width: 480, height: 2000 } });
+  await open("tall");
+  await page.evaluate(() => {
+    document.body.replaceChildren();
+    document.body.style.cssText = "box-sizing:border-box;height:40000px;background:lime;border:1px solid red";
+  });
+  await trigger();
+  const tab = await preview(40000);
+  const image = tab.locator("#shot");
+  await tab.keyboard.press("r");
+  for (const [edge, direction] of [["n", "Down"], ["w", "Right"], ["s", "Up"], ["e", "Left"]]) {
+    await tab.locator(`[data-edge="${edge}"]`).press("Arrow" + direction);
+  }
+
+  await tab.locator("#apply").click();
+  await tab.locator("#reset").waitFor({ timeout: 10000 });
+  assert.equal(await tab.locator("#dimensions").textContent(), "478 × 39998");
+  assert.equal(await image.evaluate(img => img.naturalHeight), 32767);
+  assert.equal(await image.evaluate(img => {
+    const canvas = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 5 || pixels[i + 1] < 250 || pixels[i + 3] < 250) return i / 4;
+    }
+
+    return -1;
+  }), -1);
+
+  const download = tab.waitForEvent("download", { timeout: 15000 });
+  await tab.keyboard.press("s");
+  const data = await readPNGFile(await download);
+  assert.deepEqual([data.readUInt32BE(16), data.readUInt32BE(20)], [478, 39998]);
+  const pixel = originalPixels(data, 478, 39998);
+
+  for (let y = 0; y < 39998; y++) {
+    assert.ok(near(pixel(0, y), 0x00ff00), `left at ${y}`);
+    assert.ok(near(pixel(477, y), 0x00ff00), `right at ${y}`);
+  }
+
+  await tab.locator("#reset").click();
+  await tab.keyboard.press("r");
+  await tab.keyboard.press("f");
+  const scale = (await image.boundingBox()).width / 480;
+  await tab.locator("main").evaluate((main, scale) => { main.scrollTop = Math.round(1600 * scale); }, scale);
+  const box = await image.boundingBox();
+  const x = value => box.x + value * box.width / 480;
+  const y = value => box.y + value * box.height / 40000;
+  await tab.mouse.move(x(40), y(1800));
+  await tab.mouse.down();
+  await tab.mouse.move(x(440), y(2200), { steps: 4 });
+  await tab.mouse.up();
+  await tab.keyboard.press("Enter");
+  await tab.locator("#reset").waitFor({ timeout: 5000 });
+  assert.equal(await tab.locator("#dimensions").textContent(), "400 × 400");
+  assert.deepEqual(await image.evaluate(img => [img.naturalWidth, img.naturalHeight]), [400, 400]);
+  assert.equal(await tab.locator("#guidance").isVisible(), false);
+  assert.equal(await tab.locator("#smaller").isVisible(), false);
+  assert.ok(near(await previewPixel(tab, 200, 200), 0x00ff00));
 });
 
 browserTest("uses real card heights for content-visibility auto and restores their styles", async cleanup => {

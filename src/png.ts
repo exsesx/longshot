@@ -1,7 +1,7 @@
 import type { Shot, Tile } from "./background.js";
 
-// PNG chunks store a big-endian length and a CRC of the type and payload.
-// https://www.w3.org/TR/png-3/#5DataRep
+export type Crop = { x: number; y: number; width: number; height: number };
+
 const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
   let crc = byte;
 
@@ -30,7 +30,29 @@ function chunk(type: string, data = new Uint8Array()) {
   return bytes;
 }
 
-async function scanlines(tile: Tile, width: number, count: number) {
+const maxSide = 32_767;
+const maxPixels = 64_000_000;
+
+function previewScale(width: number, height: number) {
+  return Math.min(
+    1,
+    maxSide / Math.max(width, height),
+    Math.sqrt(maxPixels / (width * height)),
+  );
+}
+
+export function* sections(shot: Shot, crop: Crop) {
+  const tiles = shot.tiles.length ? shot.tiles : [{ png: shot.png, start: 0, y: 0 }];
+
+  for (const [index, tile] of tiles.entries()) {
+    const start = Math.max(tile.start, crop.y);
+    const end = Math.min(tiles[index + 1]?.start ?? shot.height, crop.y + crop.height);
+
+    if (start < end) yield { tile, start, end };
+  }
+}
+
+async function scanlines(tile: Tile, x: number, y: number, width: number, count: number) {
   const decoder = new ImageDecoder({ data: tile.png.stream(), type: "image/png" });
   let frame: VideoFrame | undefined;
 
@@ -40,11 +62,9 @@ async function scanlines(tile: Tile, width: number, count: number) {
     const pixels = new Uint8Array(count * stride);
     await frame.copyTo(pixels, {
       format: "RGBA",
-      rect: { x: 0, y: tile.start - tile.y, width, height: count },
+      rect: { x, y: y - tile.y, width, height: count },
     });
 
-    // WebCodecs needs aligned rows. Work backwards to make room for
-    // PNG's leading filter byte without copying over unread pixels.
     for (let row = count - 1; row >= 0; row--) {
       const source = row * width * 4;
       pixels.copyWithin(row * stride + 1, source, source + width * 4);
@@ -58,35 +78,34 @@ async function scanlines(tile: Tile, width: number, count: number) {
   }
 }
 
-// Only oversized captures need this path. Encode the non-overlapping
-// rows of each tile into one deflate stream without a full-page canvas.
-export async function originalPNG({ width, height, tiles, png }: Shot) {
-  if (!tiles.length) return png;
+export async function originalPNG(shot: Shot, crop?: Crop) {
+  if (!shot.tiles.length && !crop) return shot.png;
 
+  const region = crop ?? { x: 0, y: 0, width: shot.width, height: shot.height };
   const header = new Uint8Array(13);
   const size = new DataView(header.buffer);
-  size.setUint32(0, width);
-  size.setUint32(4, height);
-  header.set([8, 6], 8); // 8-bit RGBA
+  size.setUint32(0, region.width);
+  size.setUint32(4, region.height);
+  header.set([8, 6], 8);
 
   const parts: BlobPart[] = [
     new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk("IHDR", header),
   ];
 
-  let index = 0;
+  const source = sections(shot, region);
   const rows = new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull(controller) {
-      const tile = tiles[index++];
+      const next = source.next();
 
-      if (!tile) {
+      if (next.done) {
         controller.close();
 
         return;
       }
 
-      const count = (tiles[index]?.start ?? height) - tile.start;
-      controller.enqueue(await scanlines(tile, width, count));
+      const { tile, start, end } = next.value;
+      controller.enqueue(await scanlines(tile, region.x, start, region.width, end - start));
     },
   });
 
@@ -97,4 +116,39 @@ export async function originalPNG({ width, height, tiles, png }: Shot) {
   parts.push(chunk("IEND"));
 
   return new Blob(parts, { type: "image/png" });
+}
+
+export async function previewPNG(shot: Shot, region: Crop) {
+  const scale = previewScale(region.width, region.height);
+  const canvas = new OffscreenCanvas(
+    Math.max(1, Math.floor(region.width * scale)),
+    Math.max(1, Math.floor(region.height * scale)),
+  );
+  const context = canvas.getContext("2d", { alpha: false });
+
+  if (!context || context.isContextLost()) {
+    throw new Error("Longshot couldn’t crop the image.");
+  }
+
+  const ratio = canvas.height / region.height;
+
+  try {
+    for (const { tile, start, end } of sections(shot, region)) {
+      const firstRow = Math.round((start - region.y) * ratio);
+      const lastRow = Math.round((end - region.y) * ratio);
+      if (firstRow === lastRow) continue;
+
+      const bitmap = await createImageBitmap(tile.png, region.x, start - tile.y, region.width, end - start);
+
+      try {
+        context.drawImage(bitmap, 0, firstRow, canvas.width, lastRow - firstRow);
+      } finally {
+        bitmap.close();
+      }
+    }
+
+    return await canvas.convertToBlob({ type: "image/png" });
+  } finally {
+    canvas.width = 0;
+  }
 }

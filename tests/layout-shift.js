@@ -1,6 +1,3 @@
-// Run after a build with bun tests/layout-shift.js before (or after).
-// Serve only packaged preview assets on loopback so CDP can throttle them.
-// Simulate the worker and native I/O, including a delayed clipboard response.
 import { chromium } from "playwright-core";
 
 const label = Bun.argv[2];
@@ -13,7 +10,7 @@ const server = Bun.serve({
   fetch(request) {
     const { pathname } = new URL(request.url);
 
-    if (!/^\/((preview|notice)\.(html|css|js)|png\.js|icons\/\d+\.png)$/.test(pathname)) {
+    if (!/^\/((preview|notice)\.(html|css)|[\w-]+\.js|icons\/\d+\.png|geist\.woff2)$/.test(pathname)) {
       return new Response(null, { status: 404 });
     }
 
@@ -224,7 +221,9 @@ function report(runs) {
   return lines.join("\n") + "\n";
 }
 
-const browser = await chromium.launch({ channel: "chromium" });
+const browser = await chromium.launch({
+  executablePath: Bun.env.CHROMIUM_PATH ?? chromium.executablePath(),
+});
 try {
   const sample = await browser.newPage({ viewport: { width: 640, height: 450 } });
   await sample.goto(new URL("./fixture.html", import.meta.url).href);

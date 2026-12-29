@@ -203,7 +203,6 @@
   </footer>
   <script>
     const TAU = Math.PI * 2;
-    // Keep the ridge lines and grain identical on each capture.
     let seed = 848;
     const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     const noise = Array.from({ length: 65536 }, () => rnd() * 2 - 1);
