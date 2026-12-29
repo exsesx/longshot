@@ -72,6 +72,20 @@ let pending = 0;
 let allSucceeded = true;
 let closeTimer: number;
 
+async function closePreview() {
+  try {
+    const tab = await chrome.tabs.getCurrent();
+
+    if (tab?.active && tab.openerTabId !== undefined) {
+      await chrome.tabs.update(tab.openerTabId, { active: true });
+    }
+  } catch {
+    // The source may have closed. Let the browser choose the next tab.
+  }
+
+  window.close();
+}
+
 function press(button: HTMLButtonElement) {
   if (reducedMotion.matches) return;
 
@@ -172,7 +186,7 @@ function action(id: keyof typeof feedback, run: () => Promise<void>, detail = ""
 
     if (!pending && allSucceeded && autoClose.checked) {
       closeTimer = window.setTimeout(() => {
-        if (autoClose.checked) window.close();
+        if (autoClose.checked) closePreview();
       }, wait + 300);
     }
   };
@@ -444,7 +458,7 @@ document.addEventListener("keydown", event => {
   if (key === "escape") {
     if (document.querySelector(":popover-open")) return;
 
-    if (!dismissNotice()) window.close();
+    if (!dismissNotice()) closePreview();
 
     return;
   }
@@ -468,5 +482,5 @@ try {
   document.body.dataset.view = "ready";
 } catch {
   document.body.dataset.view = "expired";
-  document.querySelector<HTMLButtonElement>("#leave")!.onclick = () => window.close();
+  document.querySelector<HTMLButtonElement>("#leave")!.onclick = closePreview;
 }

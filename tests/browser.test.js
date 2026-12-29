@@ -1285,6 +1285,7 @@ browserTest("preview defaults to Fit page and remembers fit and auto-close for t
   const raw = await opened;
   await closed;
   await raw.waitForLoadState();
+  assert.equal(await raw.evaluate(async () => (await chrome.tabs.getCurrent()).active), true);
   assert.ok(raw.url().startsWith("blob:chrome-extension://"), raw.url());
   assert.equal(await raw.evaluate(() => document.images[0]?.naturalHeight), height);
 
@@ -1313,6 +1314,44 @@ browserTest("preview defaults to Fit page and remembers fit and auto-close for t
   const savedFile = await downloadOnClose;
   await saved;
   assert.equal((await readPNGFile(savedFile)).readUInt32BE(20), height);
+});
+
+browserTest("closing the preview after copy returns to the captured tab", async cleanup => {
+  const { worker, open, trigger, preview } = await launch(cleanup, { viewport: null });
+  await open("short");
+
+  const activeTab = () => worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+
+    return tab.id;
+  });
+  const source = await activeTab();
+  await worker.evaluate(() => chrome.tabs.create({ active: false, url: "about:blank" }));
+
+  await trigger();
+  const first = await preview();
+  await first.keyboard.press("c");
+  await first.locator('#copy[data-state="success"]').waitFor({ timeout: 5000 });
+  await first.close();
+  assert.equal(await activeTab(), source);
+
+  await worker.evaluate(openerTabId => chrome.tabs.create({
+    active: false, url: "about:blank", openerTabId,
+  }), source);
+
+  for (const pinned of [false, true]) {
+    if (pinned) await worker.evaluate(id => chrome.tabs.update(id, { pinned: true }), source);
+
+    await trigger();
+    const tab = await preview();
+    await tab.locator("#close").check();
+
+    const closed = tab.waitForEvent("close", { timeout: 5000 });
+    await tab.keyboard.press("c");
+    await closed;
+
+    assert.equal(await activeTab(), source, `auto-close with pinned=${pinned}`);
+  }
 });
 
 // Measure the settled button without waiting for the spinning child or the export.

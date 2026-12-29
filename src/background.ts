@@ -83,7 +83,7 @@ function drawRows(
 }
 
 // The recipient takes ownership once. No screenshot bytes in URLs or storage.
-async function preview(shot: Shot, windowId: number) {
+async function preview(shot: Shot, source: chrome.tabs.Tab) {
   const url = chrome.runtime.getURL("preview.html#" + crypto.randomUUID());
   const ready = Promise.withResolvers<void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -98,7 +98,8 @@ async function preview(shot: Shot, windowId: number) {
   chrome.runtime.onMessage.addListener(deliver);
 
   try {
-    await chrome.tabs.create({ url, windowId, active: true });
+    const position = source.pinned ? { openerTabId: source.id } : { index: source.index };
+    await chrome.tabs.create({ url, windowId: source.windowId, ...position, active: true });
     timer = setTimeout(() => ready.reject(new CaptureError("The preview didn’t open. Capture the page again.")), 10000);
     await ready.promise;
   } finally {
@@ -161,6 +162,8 @@ async function capture(tabId: number, windowId: number, choice?: Choice) {
     if (performance.now() > deadline) {
       throw new CaptureError(`Capture stopped after ${maxDuration / 1000} seconds. Zoom out and try again.`);
     }
+
+    return tab;
   }
 
   async function waitForCapture() {
@@ -396,8 +399,8 @@ async function capture(tabId: number, windowId: number, choice?: Choice) {
 
     const png = image instanceof Blob ? image : await image.convertToBlob({ type: "image/png" });
 
-    await checkTab();
-    await preview({ png, width, height, tiles, visible }, windowId);
+    const source = await checkTab();
+    await preview({ png, width, height, tiles, visible }, source);
 
     return !!visible;
   } finally {
