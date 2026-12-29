@@ -26,7 +26,6 @@
 button, label, kbd { user-select: none; }
 header img, #expired img, button svg, kbd { pointer-events: none; }
 
-/* Trim the 16 px store margin inside the 128 px icon. */
 header img, #expired img { object-view-box: inset(12.5%); }
 
 body {
@@ -120,7 +119,7 @@ header {
   margin-bottom: 5px;
 }
 
-#status {
+#status, .details > button {
   grid-column: 1 / -1;
   min-block-size: var(--target);
   margin-block-start: 4px;
@@ -129,10 +128,20 @@ header {
   font-size: 14px;
 }
 
-#status:empty::before {
-  content: attr(data-hint);
-  color: var(--soft);
+.details > button {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  justify-self: start;
+  text-align: start;
 }
+
+.details > button:hover { color: var(--ink); }
+#status:empty:has(~ button:not([hidden])),
+#status:not(:empty) ~ button,
+#smaller:not([hidden]) + #panel-shortcut { display: none; }
 
 fieldset {
   font: inherit;
@@ -148,7 +157,6 @@ button {
   --py: .6875em;
   --px: 1em;
   --pill: calc(var(--py) + .5lh);
-  /* At a text edge, replace the space lost to the rounded corners. */
   --text-inset: calc(var(--px) + var(--pill) * (1 - pi / 4));
   appearance: none;
   border: 0;
@@ -176,7 +184,6 @@ button svg {
   stroke-linejoin: round;
 }
 
-/* Match the inset around icons and shortcut keys to the vertical padding. */
 button:has(> kbd) { padding-inline-end: var(--py); }
 
 fieldset button, #panels button {
@@ -194,7 +201,6 @@ fieldset button kbd, #panels button kbd { width: 100%; }
 
 button[aria-busy="true"], #panels[aria-busy="true"] button { cursor: progress; }
 
-/* One layer per icon and label pair. The shortcut stays outside the crossfade. */
 .feedback {
   display: grid;
   grid-template-columns: 1lh minmax(0, 1fr);
@@ -299,7 +305,6 @@ input:checked::after {
   transform: translateY(-1px) rotate(45deg);
 }
 
-/* The backdrop stays in its own grid layer, independent of image scrolling. */
 .backdrop, main { grid-area: viewer; }
 
 .backdrop {
@@ -320,6 +325,7 @@ input:checked::after {
 }
 
 main {
+  position: relative;
   z-index: 1;
   display: grid;
   place-items: start center;
@@ -329,6 +335,7 @@ main {
 }
 
 #shot {
+  anchor-name: --shot;
   display: block;
   width: 100%;
   outline: 1px solid rgb(255 255 255 / .1);
@@ -352,6 +359,104 @@ main.fit {
   object-fit: contain;
 }
 
+#crop-tools, #editor > div {
+  display: flex;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+
+#crop-tools button, #editor button {
+  min-height: var(--target);
+  justify-content: center;
+  font-size: 14px;
+  padding: 8px 14px;
+  gap: 6px;
+}
+
+#crop, #editor button { flex: 1; }
+#editor button { padding-inline: 8px; }
+#crop-tools kbd, #editor kbd { width: auto; aspect-ratio: auto; padding: 5px 7px; border-radius: 12px; }
+#apply { color: var(--on-primary); background: var(--primary); }
+#apply:enabled:hover { background: white; }
+#apply[aria-busy] { cursor: progress; }
+#editor { margin-block: auto; grid-column: 1 / -1; }
+#crop-size { font-variant-numeric: tabular-nums; }
+#crop-help { font-size: 14px; color: var(--soft); margin: 6px 0 16px; }
+aside:has(#editor:not([hidden])) > :is(#guidance, .details, label) { display: none; }
+
+#crop-layer {
+  position: absolute;
+  position-anchor: --shot;
+  left: anchor(left);
+  top: anchor(top);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+#crop-layer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / .58);
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    var(--l) var(--t), var(--r) var(--t), var(--r) var(--b), var(--l) var(--b), var(--l) var(--t));
+}
+
+#selection {
+  position: absolute;
+  container-type: size;
+  inset: var(--t) calc(100% - var(--r)) calc(100% - var(--b)) var(--l);
+  box-shadow: inset 0 0 0 1px white, 0 0 0 1px #0009;
+  cursor: move;
+}
+
+#selection.full { cursor: crosshair; }
+#selection:focus-visible { outline: 2px solid white; }
+#selection button {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  justify-content: center;
+  cursor: nwse-resize;
+}
+
+#selection button::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: white;
+  box-shadow: 0 0 0 1px #0008, 0 1px 5px #0005;
+  border-radius: 3px;
+}
+
+#selection button:focus-visible { outline: 2px solid black; background: #222; z-index: 1; }
+#selection [data-edge*="n"] { top: 0; }
+#selection [data-edge*="s"] { top: 100%; }
+#selection [data-edge*="w"] { left: 0; }
+#selection [data-edge*="e"] { left: 100%; }
+#selection :is([data-edge="ne"], [data-edge="sw"]) { cursor: nesw-resize; }
+#selection :is([data-edge="n"], [data-edge="s"]) { cursor: ns-resize; width: max(24px, 100% - 24px); }
+#selection :is([data-edge="w"], [data-edge="e"]) { cursor: ew-resize; height: max(24px, 100% - 24px); }
+
+@container (width < 44px) {
+  #selection [data-edge*="w"] { translate: -100% -50%; }
+  #selection [data-edge*="e"] { translate: 0 -50%; }
+}
+
+@container (height < 44px) {
+  #selection [data-edge*="n"] { top: -12px; }
+  #selection [data-edge*="s"] { top: calc(100% + 12px); }
+}
+
 @media (hover: hover) and (pointer: fine) {
   button:enabled:hover { background: #3c3c3c; --edge: #929292; }
   #copy:enabled:hover { background: #ffffff; }
@@ -365,14 +470,12 @@ main.fit {
   to { transform: rotate(1turn); }
 }
 
-/* Extend the reveal past the path's bounds to include the rounded stroke tips. */
 @keyframes check {
   from { clip-path: inset(-25% 125% -25% -25%); }
   to { clip-path: inset(-25%); }
 }
 
 @keyframes drift {
-  /* Counter-rotation keeps the gradient upright throughout the orbit. */
   from { transform: rotate(0turn) translateX(6cqmin) rotate(0turn); }
   to { transform: rotate(1turn) translateX(6cqmin) rotate(-1turn); }
 }
@@ -395,7 +498,6 @@ main.fit {
     transition: opacity 160ms var(--ease), transform 160ms var(--ease);
   }
 
-  /* Soften the outgoing letters once. Only opacity and transform change per frame. */
   .feedback > [aria-hidden] {
     transform: translateY(3px) scale(.97);
     filter: blur(2px);
@@ -405,7 +507,6 @@ main.fit {
     transition-duration: 100ms;
   }
 
-  /* The tick starts on release and finishes just after the button settles. */
   .success:not([aria-hidden]) path {
     animation: check 150ms linear 40ms backwards;
   }
@@ -452,8 +553,13 @@ main.fit {
   }
 
   #dimensions { font: inherit; margin: 0; }
-  fieldset { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
-  fieldset:has(#share[hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #crop-tools { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+  #status, .details > button { grid-column: 1 / 3; }
+  #crop-tools button { padding-inline: 10px; }
+  #crop-tools kbd, #editor kbd { display: none; }
+  #editor { grid-row: 2; }
+  #crop-help { margin: 2px 0 8px; font-size: 13px; }
+  fieldset { grid-column: 1 / -1; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; }
   fieldset button {
     --py: calc((var(--target) - 1lh) / 2);
     gap: .4375em;
@@ -465,7 +571,12 @@ main.fit {
   label { grid-row: 1; grid-column: 2; padding: 0; font-size: 13px; gap: 6px; }
 }
 
-@media (max-width: 590px) {
+@media (max-width: 720px) {
+  #crop-tools svg { display: none; }
+  .details { grid-template-columns: minmax(0, 1fr) auto; }
+  #crop-tools { grid-column: 2; }
+  #format { grid-column: 1; }
+  #status, .details > button { grid-column: 1 / -1; }
   kbd, fieldset svg { display: none; }
   #leave, fieldset button { padding-inline: var(--text-inset); }
   .feedback { grid-template-columns: minmax(0, 1fr); }
@@ -475,6 +586,16 @@ main.fit {
     --px: .25em;
     grid-template-columns: minmax(0, 1fr);
     text-align: center;
+  }
+}
+
+@media (max-width: 400px) {
+  fieldset:has(#share:not([hidden])) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+
+    button { grid-column: span 2; }
+    #open, #share { grid-column: span 3; }
   }
 }
 
@@ -495,7 +616,6 @@ main.fit {
   #wash { display: none; }
 }
 
-/* Capture choices and limitations stay visible beside the preview. */
 #guidance {
   --surface-ring: 0 0 0 1px rgb(255 255 255 / .1);
   --hairline: 1px;
@@ -583,14 +703,12 @@ main.fit {
   gap: .375em;
 }
 
-/* Both labels size the same track so the button stays still during a retry. */
 #panels button > span { display: grid; }
 #panels button > span > span { grid-area: 1 / 1; text-align: start; }
 #panels button .trying, #panels button[aria-busy] .ready { visibility: hidden; opacity: 0; }
 #panels button[aria-busy] .trying { visibility: visible; opacity: 1; }
 #panels button kbd { display: grid; }
 
-/* Three panes still fit in one row with the keys above the labels. */
 #panels.compact:has(> :nth-child(3)) {
   grid-auto-columns: minmax(68px, 1fr);
 
@@ -721,7 +839,7 @@ main.fit {
 }
 
 @media (min-width: 761px) and (491px <= height < 680px) {
-  aside:has(#guidance:not([hidden])) {
+  aside {
     padding-block: 14px;
 
     header { margin-block-end: 10px; }
@@ -733,12 +851,13 @@ main.fit {
 }
 
 @media (min-width: 761px) and (491px <= height < 600px) {
-  aside:has(#guidance:not([hidden])) {
+  aside {
     padding-block: 10px;
 
     header { margin-block-end: 0; }
     #guidance { border: 0; padding-block-start: 6px; margin-block-end: 8px; gap: 6px; }
     .details { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; font-size: 13px; }
+    #crop-tools { width: 100%; }
     #dimensions { font: inherit; margin: 0; }
     fieldset { gap: 4px; margin-block: 6px 0; }
   }

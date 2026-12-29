@@ -1,8 +1,8 @@
 # Longshot privacy policy
 
-Updated December 17, 2026
+Updated December 29, 2026
 
-Longshot turns a page you choose into a PNG on your device. It has no server, accounts, ads or analytics. I don't receive your screenshots, browsing activity or settings.
+Longshot turns a page you choose into a PNG or PDF on your device. It has no server, accounts, ads or analytics. I don't receive your screenshots, browsing activity or settings.
 
 ## What Longshot uses
 
@@ -18,14 +18,14 @@ Longshot requests removal of that permission when the attempt ends, including on
 
 ## What stays on your device
 
-Longshot keeps the image in memory for the preview. Closing or reloading the preview discards that capture. Longshot doesn't keep a screenshot library or a record of sites you visit.
+Longshot keeps the original image in memory so you can adjust or reset a crop. Once you apply a crop, exports include only the selected rectangle. Closing or reloading the preview discards that capture. Longshot doesn't keep a screenshot library or a record of sites you visit.
 
 Longshot saves two preferences locally in your browser profile, the fit mode and **Close after action**. You can change them in the preview. Removing the extension clears its local preferences.
 
 ## Where the image goes
 
-- **Copy** writes a PNG to the system clipboard. Longshot never reads your clipboard.
-- **Save** downloads a PNG through your browser. **Open** displays a local copy in a browser tab.
+- **Copy** and **Copy smaller** write a PNG to the system clipboard. Longshot never reads your clipboard.
+- **Save** downloads a PNG and **PDF** downloads a single-page PDF through your browser. **Open** displays a local PNG in a browser tab.
 - **Share** and drag and drop give the image to the destination you choose.
 
 Closing the preview doesn't remove exported copies. Your browser, clipboard manager, synced folders or receiving apps may keep or sync them. Delete those copies where you exported them.

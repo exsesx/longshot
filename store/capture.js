@@ -1,4 +1,3 @@
-// Run from the Longshot root after bun run build.
 import assert from "node:assert/strict";
 import { savePNG } from "./screenshot.js";
 import { chromium } from "playwright-core";
@@ -89,7 +88,6 @@ try {
     },
   });
 
-  // Reuse the two landscapes as independently scrolling pages in a split reader.
   await page.bringToFront();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => {
@@ -107,7 +105,6 @@ try {
       heading.style.cssText = "font-size:74px;padding:48px 40px";
       heading.textContent = index ? "Last light" : "Blue hour";
 
-      // Anchor both crops at the sun's position in atlas.html.
       landscape.style.cssText = "aspect-ratio:2/1;object-fit:cover;object-position:71% 25.6%";
 
       const caption = document.createElement("p");

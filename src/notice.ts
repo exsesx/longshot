@@ -1,5 +1,3 @@
-// Only count the time a person can see the feedback. Interaction and window
-// focus can overlap, so a single clock checks all the reasons to wait.
 export function readingTimer(element: HTMLElement, duration: number, expire: () => void) {
   const events = new AbortController();
   const { signal } = events;
@@ -113,6 +111,5 @@ export function showNotice(title: string, message: string, role: "alert" | "stat
 }
 
 if (popup) {
-  // The worker has already set a user-facing reason. Keep the popup URL free of data.
   showNotice("Couldn’t capture the full page", await chrome.action.getTitle({}));
 }

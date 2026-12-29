@@ -57,7 +57,25 @@
       <div id="dimensions"></div>
       <div id="format"></div>
       <div id="status" role="status"></div>
+      <button id="smaller" hidden></button>
+      <button id="panel-shortcut" hidden>Set a shortcut to choose a panel</button>
+      <div id="crop-tools">
+        <button id="crop" aria-keyshortcuts="r" title="Crop (R)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3v15h15M3 6h15v15"/></svg>
+          Crop<kbd aria-hidden="true">R</kbd>
+        </button>
+        <button id="reset" hidden>Reset</button>
+      </div>
     </div>
+
+    <section id="editor" aria-label="Crop screenshot" hidden>
+      <output id="crop-size"></output>
+      <p id="crop-help">Drag to select. Tab to a handle and use arrow keys to adjust. Hold Shift for 10 px.</p>
+      <div>
+        <button id="apply" aria-keyshortcuts="Enter">Apply<kbd aria-hidden="true">Enter</kbd></button>
+        <button id="cancel" aria-keyshortcuts="Escape">Cancel<kbd aria-hidden="true">Esc</kbd></button>
+      </div>
+    </section>
 
     <fieldset disabled>
       <button id="copy" aria-keyshortcuts="c y Control+c Meta+c" title="Copy PNG (C or Y)">
@@ -77,6 +95,15 @@
           </span>
         </span>
         <kbd aria-hidden="true">S</kbd>
+      </button>
+      <button id="pdf" aria-keyshortcuts="p" title="Save as a single-page PDF (P)">
+        <span class="feedback" aria-live="polite" aria-atomic="true">
+          <span class="idle">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8m-8 4h5"/></svg>
+            PDF
+          </span>
+        </span>
+        <kbd aria-hidden="true">P</kbd>
       </button>
       <button id="open" aria-keyshortcuts="o" title="Open PNG in a new tab">
         <span class="feedback" aria-live="polite" aria-atomic="true">
@@ -104,6 +131,18 @@
   <div class="backdrop" aria-hidden="true"><div id="wash"></div></div>
   <main class="fit" tabindex="0" aria-label="Screenshot">
     <img id="shot" alt="Full-page screenshot" draggable="true" hidden>
+    <div id="crop-layer" hidden>
+      <div id="selection" role="group" tabindex="0" aria-label="Move crop with arrow keys" aria-describedby="crop-help crop-size">
+        <button data-edge="n" aria-label="Top edge"></button>
+        <button data-edge="e" aria-label="Right edge"></button>
+        <button data-edge="s" aria-label="Bottom edge"></button>
+        <button data-edge="w" aria-label="Left edge"></button>
+        <button data-edge="nw" aria-label="Top left corner"></button>
+        <button data-edge="ne" aria-label="Top right corner"></button>
+        <button data-edge="se" aria-label="Bottom right corner"></button>
+        <button data-edge="sw" aria-label="Bottom left corner"></button>
+      </div>
+    </div>
   </main>
 
   <section id="expired" aria-labelledby="expired-title">

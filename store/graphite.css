@@ -56,7 +56,6 @@ p {
   color: var(--soft);
 }
 
-/* Silvery keycaps pick up the same light as the toolbar icon. */
 .keys {
   display: flex;
   align-items: center;
@@ -92,7 +91,6 @@ kbd {
   text-shadow: 0 1px 1px #fff8;
 }
 
-/* Promo images */
 #tile { width: 440px; height: 280px; }
 #marquee { width: 1400px; height: 560px; }
 
@@ -176,7 +174,8 @@ kbd {
 .sample, .detail { overflow: hidden; border-radius: 22px; }
 .poster div img { display: block; width: 100%; }
 .sample { top: 172px; left: 560px; width: 440px; height: 456px; }
-.detail { top: 85px; right: 80px; width: 510px; height: 630px; }
+.detail { top: 85px; right: 132px; height: 630px; }
+.poster .detail img { width: auto; height: 100%; }
 .page { top: 78px; right: 84px; width: 164px; }
 .page i {
   position: absolute;

@@ -22,7 +22,6 @@ async function compile(file) {
   await Bun.write(`dist/${file.replace(/\.ts$/, ".js")}`, js);
 }
 
-// File cloning on macOS triggers change events on the watched source files.
 async function copy(file) {
   const contents = await Bun.file(`src/${file}`).bytes();
   await Bun.write(`dist/${file}`, contents);

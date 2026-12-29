@@ -1,5 +1,5 @@
 export type Crop = { x: number; y: number; width: number; height: number };
-export type Target = { box: Crop; child?: number; host?: string };
+export type Target = { box: Crop; panelId: number; child?: number; host?: string };
 
 export type View = {
   width: number;
@@ -9,14 +9,13 @@ export type View = {
   y: number;
   crop?: Crop;
   choices?: Target[];
+  bounded?: boolean;
 };
 
 export type Command = number | "check" | "restore";
 export type Reply = View | { error: string; changed?: boolean };
 type Wrapper = { next: Target; width: number; height: number; dpr: number };
 
-// Frame results can arrive in any order. Window indices identify the visible
-// branch even across origins, without reading another document's contents.
 export function framePath() {
   let path = "";
 
@@ -28,8 +27,7 @@ export function framePath() {
   return path;
 }
 
-// Chrome serializes this function into the selected document's isolated world.
-export async function preparePage(choice?: Target | null): Promise<Reply | Wrapper> {
+export async function preparePage(choice?: Target | null, manual = false): Promise<Reply | Wrapper> {
   const root = document.scrollingElement;
   const origin = { left: scrollX, top: scrollY, behavior: "instant" } as const;
 
@@ -41,6 +39,22 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
   const appShell = root.scrollHeight <= innerHeight + 2 || /hidden|clip/.test(getComputedStyle(root).overflowY);
 
   const missing = "That panel moved. Capture the page again.";
+  const picking = manual || !!choice;
+
+  const scope = window as Window & { longshotPanels?: { ids: WeakMap<Element, number>; next: number } };
+
+  function panelId(element: HTMLElement) {
+    const panels = scope.longshotPanels ??= { ids: new WeakMap<Element, number>(), next: 1 };
+    const id = panels.ids.get(element) ?? panels.next++;
+    panels.ids.set(element, id);
+
+    return id;
+  }
+
+  function panelTarget({ element }: { element: HTMLElement }): Target {
+    return { box: panelBox(element), panelId: panelId(element) };
+  }
+
   const frames: Target[] = [];
   const candidates: { element: HTMLElement; score: number }[] = [];
   const positioned: { element: HTMLElement | SVGElement; position: string }[] = [];
@@ -53,6 +67,10 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
   let restored = false;
   let expectedY = 0;
   let initial: View;
+  let checkAppend: ((height: number) => boolean) | undefined;
+  let drainMutations: ((overlays?: boolean) => void) | undefined;
+  let bounded = false;
+  let hasShadow = false;
   let panel: HTMLElement | undefined;
   let panelOrigin: ScrollToOptions | undefined;
   let reversed = false;
@@ -64,7 +82,6 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     return {
       x: rect.left + element.clientLeft,
       y: rect.top + element.clientTop,
-      // clientWidth and clientHeight are rounded to whole CSS pixels at browser zoom.
       width: element.clientWidth === element.offsetWidth ? rect.width : element.clientWidth,
       height: element.clientHeight === element.offsetHeight ? rect.height : element.clientHeight,
     };
@@ -89,8 +106,7 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     const child = Array.prototype.indexOf.call(window, element.contentWindow);
     if (child < 0) return;
 
-    // Only the owning app can nominate its embedded host. Paths and queries stay on the page.
-    const target: Target = { box, child };
+    const target: Target = { box, child, panelId: panelId(element) };
     const url = URL.parse(element.src);
 
     if (window === top && url?.protocol === "https:") {
@@ -100,27 +116,26 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
       if (google || claude) target.host = url.hostname;
     }
 
-    // Only a fully visible, unscaled client box can be mapped to screenshot pixels.
     if (rect.left < -1 || rect.top < -1 || rect.right > innerWidth + 1 || rect.bottom > innerHeight + 1 ||
         Math.abs(rect.width - element.offsetWidth) >= 1 || Math.abs(rect.height - element.offsetHeight) >= 1) return;
 
     return target;
   }
 
-  // Checking a frame never installs handlers or changes styles on its parent.
   if (choice?.child !== undefined) {
     const { x, y, width, height } = choice.box;
     const element = document.elementFromPoint(x + width / 2, y + height / 2);
     const current = element instanceof HTMLIFrameElement && frameTarget(element);
 
-    if (!current || current.child !== choice.child || current.host !== choice.host || !sameBox(current.box, choice.box)) {
+    if (!current || current.panelId !== choice.panelId || current.child !== choice.child ||
+        current.host !== choice.host || !sameBox(current.box, choice.box)) {
       return { changed: true, error: missing };
     }
 
     return wrapper(current);
   }
 
-  if (!choice && appShell && window.length) {
+  if (!choice && (appShell || manual) && window.length) {
     for (const element of document.querySelectorAll("iframe")) {
       const target = frameTarget(element);
       if (!target) continue;
@@ -131,7 +146,6 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
         return wrapper(target);
       }
 
-      // Ignore incidental embeds, but include app-sized panes and the artifact beside a chat.
       if (target.host || (width >= innerWidth * .4 && height >= innerHeight * .6)) frames.push(target);
     }
   }
@@ -199,13 +213,22 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
   }
 
   function considerPanel(element: HTMLElement) {
-    if (element === root || element.clientHeight < innerHeight * .45 || element.clientWidth < innerWidth * .25) return;
+    if (element === root || !element.clientHeight || !element.clientWidth) return;
+    if (!picking && (element.clientHeight < innerHeight * .45 || element.clientWidth < innerWidth * .25)) return;
     if (element.scrollHeight <= element.clientHeight + 1 || element.isContentEditable) return;
-    if (element.closest("nav, aside, textarea, select, pre, [role=navigation], [role=complementary]")) return;
+    if (element.closest("textarea, select")) return;
+    if (!picking && element.closest("nav, aside, pre, [role=navigation], [role=complementary]")) return;
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
 
     const rect = element.getBoundingClientRect();
     if (rect.left < -1 || rect.top < -1 || rect.right > innerWidth + 1 || rect.bottom > innerHeight + 1) return;
+    if (picking) {
+      if (Math.abs(rect.width - element.offsetWidth) >= 1 || Math.abs(rect.height - element.offsetHeight) >= 1) return;
+
+      const tree = element.getRootNode() as Document | ShadowRoot;
+      const hit = tree.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (!hit || !contains(element, hit)) return;
+    }
 
     const main = element.closest("main, [role=main], [role=log]") || element.querySelector("main, [role=log]");
     const score = rect.width * rect.height * (main ? 1.5 : 1);
@@ -213,6 +236,8 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
   }
 
   function inspect(tree: Document | ShadowRoot) {
+    if (tree instanceof ShadowRoot) hasShadow = true;
+
     for (const animation of tree.getAnimations()) {
       if (animation.playState === "running") {
         animation.pause();
@@ -230,7 +255,7 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
 
       if (style.contentVisibility === "auto") deferred.push(element);
 
-      if (appShell && element instanceof HTMLElement && /auto|scroll/.test(style.overflowY)) {
+      if ((appShell || picking) && element instanceof HTMLElement && /auto|scroll/.test(style.overflowY)) {
         considerPanel(element);
       }
 
@@ -270,8 +295,6 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
         if (outside && (rect.left >= box.x + box.width || rect.right <= box.x ||
             rect.top >= box.y + box.height || rect.bottom <= box.y)) continue;
 
-        // A bar positioned over a panel stays put while the panel scrolls.
-        // Keep it once, just as we do for fixed document headers and footers.
         if (outside && position === "absolute") {
           if (rect.width < box.width / 2 || rect.height > box.height / 2) {
             hideOverlay(element);
@@ -296,7 +319,6 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
       }
 
       if (position === "sticky") {
-        // Return sticky UI to its natural position, including the composer at the end.
         override(element, "position", "relative");
 
         for (const side of ["top", "bottom", "left", "right"]) {
@@ -320,18 +342,18 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     const [first, second] = candidates;
 
     if (choice) {
-      panel = candidates.find(({ element }) => sameBox(panelBox(element), choice.box))?.element;
+      panel = candidates.find(({ element }) =>
+        scope.longshotPanels?.ids.get(element) === choice.panelId && sameBox(panelBox(element), choice.box)
+      )?.element;
 
       if (!panel) throw missing;
-    } else if (frames.length) {
-      const panels = candidates.map(({ element }) => ({ box: panelBox(element) }));
-
-      return [...panels, ...frames];
+    } else if (manual || frames.length) {
+      return [...candidates.map(panelTarget), ...frames];
     } else if (first && second && second.score >= first.score * 0.85) {
       const peers = candidates.filter(item => item.score >= first.score * 0.85);
       const focused = peers.filter(({ element }) => document.activeElement && contains(element, document.activeElement));
 
-      if (focused.length !== 1) return peers.map(({ element }) => ({ box: panelBox(element) }));
+      if (focused.length !== 1) return peers.map(panelTarget);
 
       panel = focused[0]!.element;
     } else if (first && first.element.clientWidth >= innerWidth * .4) {
@@ -351,8 +373,6 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
       return;
     }
 
-    // Some chat apps pull the page back to the newest message after every scroll.
-    // Pan their entire rendered main column, keeping the narrower text and its gutters together.
     if (!scrollable) return;
 
     const list = document.querySelector("[data-conversation-transcript]");
@@ -388,13 +408,186 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     transcript = { element: main, top: rect.top + offset, offset, extraHeight: height - rect.height };
   }
 
+  function documentBox(element: Element): Crop {
+    const { x, y, width, height } = element.getBoundingClientRect();
+
+    return { x, y: y + scrollY, width, height };
+  }
+
+  const rounding = .01 / devicePixelRatio;
+
+  function sameRow(a: Crop, b: Crop) {
+    return a.x === b.x && Math.abs(a.y - b.y) < rounding && a.width === b.width && a.height === b.height;
+  }
+
+  function watchYouTube() {
+    const watch = document.querySelector("ytd-watch-flexy");
+    const comments = watch?.querySelector("ytd-comments ytd-comment-thread-renderer")?.parentElement;
+    const related = watch?.querySelector("#secondary yt-lockup-view-model")?.parentElement;
+    if (!comments || !related) return;
+
+    const continuation = "ytd-continuation-item-renderer";
+    function column(feed: HTMLElement, tag: string) {
+      const rows = [...feed.children];
+      const loader = rows.pop();
+      if (!loader?.matches(continuation) || rows.length < 2 || rows.some(row => row.localName !== tag)) return;
+
+      const box = documentBox(feed);
+      const cutoff = documentBox(loader).y;
+      const boxes = rows.map(documentBox);
+      if (box.width <= 0 || boxes.some(rect => rect.height <= 0 || rect.y + rect.height > cutoff + rounding)) return;
+
+      return { feed, tag, rows, boxes, box, cutoff, end: box.y + box.height };
+    }
+
+    const left = column(comments, "ytd-comment-thread-renderer");
+    const right = column(related, "yt-lockup-view-model");
+    if (!left || !right || left.box.x + left.box.width > right.box.x) return;
+    if (Math.round(Math.max(left.end, right.end)) !== initial.pageHeight) return;
+
+    let replaced = false;
+    function record(records: MutationRecord[]) {
+      if (records.some(change => change.type !== "attributes" || change.oldValue !== null)) replaced = true;
+    }
+
+    const observer = new MutationObserver(record);
+    drainMutations = () => record(observer.takeRecords());
+
+    for (const { feed, rows, cutoff, box } of [left, right]) {
+      override(feed, "clip-path", `inset(0 0 calc(100% - ${cutoff - box.y}px) 0)`);
+
+      for (const row of rows) {
+        observer.observe(row, {
+          subtree: true, childList: true, characterData: true,
+          attributeFilter: ["src", "srcset"], attributeOldValue: true,
+        });
+      }
+    }
+
+    undo.push(() => observer.disconnect());
+    let extent = initial.pageHeight;
+
+    return (height: number) => {
+      if (replaced || height < extent) return false;
+      let end = 0;
+
+      for (const { feed, tag, rows, boxes, box, cutoff } of [left, right]) {
+        const current = documentBox(feed);
+        if (current.x !== box.x || Math.abs(current.y - box.y) >= rounding || current.width !== box.width) return false;
+        if (rows.some((row, i) => row !== feed.children[i] || !sameRow(documentBox(row), boxes[i]!))) return false;
+
+        const added = [...feed.children].slice(rows.length);
+        if (added.at(-1)?.matches(continuation)) added.pop();
+        if (current.height > box.height && !added.length) return false;
+        if (added.some(row => row.localName !== tag || documentBox(row).y < cutoff - rounding)) return false;
+
+        if (added.length) bounded = true;
+        end = Math.max(end, current.y + current.height);
+      }
+
+      extent = height;
+
+      return Math.round(end) === height;
+    };
+  }
+
+  function watchTail() {
+    const bottom = initial.pageHeight;
+    const tail = [...document.querySelectorAll(":last-of-type")].find(element => {
+      const previous = element.previousElementSibling;
+      if (!previous || previous.localName !== element.localName) return false;
+
+      const rect = element.getBoundingClientRect();
+
+      return rect.height > 0 && Math.round(rect.bottom + scrollY) === bottom &&
+        previous.getBoundingClientRect().bottom <= rect.top + rounding;
+    });
+    const feed = tail?.parentElement;
+    if (!tail || !feed) return;
+
+    const rows = [...feed.children].filter(row => row.localName === tail.localName);
+    const boxes = rows.map(documentBox);
+    const boundary = tail.getBoundingClientRect().bottom + scrollY;
+    const explicit = feed.matches('[role="feed"]') || tail.matches("article, [role=article]");
+    const appended: Element[] = [];
+    const tag = tail.localName;
+    let previous = feed.lastChild;
+    let recycled = false;
+    let valid = true;
+    let extent = bottom;
+
+    const record = (records: MutationRecord[], overlays = false) => {
+      for (const change of records) {
+        if (overlays && change.attributeName === "style" &&
+            positioned.some(item => item.position === "fixed" && item.element === change.target)) continue;
+
+        if (change.type !== "childList" || change.target !== feed || change.removedNodes.length ||
+            change.previousSibling !== previous) {
+          valid = false;
+
+          if (explicit && (change.target === feed || rows.some(row => row.contains(change.target)))) recycled = true;
+
+          continue;
+        }
+
+        for (const node of change.addedNodes) {
+          if (!(node instanceof Element) || node.localName !== tag) {
+            valid = false;
+
+            continue;
+          }
+
+          appended.push(node);
+          previous = node;
+        }
+      }
+    };
+    const mutations = new MutationObserver(records => record(records));
+    mutations.observe(document, { subtree: true, attributes: true, childList: true, characterData: true });
+    drainMutations = overlays => record(mutations.takeRecords(), overlays);
+    undo.push(() => mutations.disconnect());
+
+    return (height: number) => {
+      if (recycled || height < extent) return false;
+      if (height === bottom && !explicit) return true;
+      if (rows.some((row, i) => !sameRow(documentBox(row), boxes[i]!))) return false;
+      if (height === bottom) return true;
+      if (!valid || !appended.length) return false;
+
+      let edge = boundary;
+
+      for (const row of appended) {
+        const rect = row.getBoundingClientRect();
+        if (rect.top + scrollY < edge - rounding || rect.height <= 0) return false;
+
+        for (const element of [row, ...row.querySelectorAll("*")]) {
+          const child = element.getBoundingClientRect();
+          if (element.shadowRoot || (element.getClientRects().length && child.top + scrollY < boundary - rounding) ||
+              ["fixed", "sticky"].includes(getComputedStyle(element).position)) return false;
+        }
+
+        edge = rect.bottom + scrollY;
+      }
+
+      extent = height;
+
+      bounded = true;
+
+      return Math.round(edge) === height;
+    };
+  }
+
   function check(): Reply {
+    drainMutations?.();
     const view = measure();
+    const heightChanged = checkAppend
+      ? !checkAppend(view.pageHeight)
+      : Math.abs(view.pageHeight - initial.pageHeight) * view.dpr >= 0.5;
 
     const resized =
       view.width !== initial.width ||
       view.height !== initial.height ||
-      Math.abs(view.pageHeight - initial.pageHeight) * view.dpr >= 0.5 ||
+      heightChanged ||
       view.dpr !== initial.dpr ||
       visualViewport?.scale !== 1;
     const moved = view.y !== expectedY || scrollX !== origin.left ||
@@ -410,13 +603,13 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
       return { error: "The page moved or changed size. Wait for it to finish loading and try again." };
     }
 
+    if (bounded) view.bounded = true;
+
     return view;
   }
 
   const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
-  // captureVisibleTab reads the last painted frame. Let the original UI and
-  // scroll position reach the compositor before a visible-only preview.
   async function restorePanel() {
     restore();
 
@@ -428,6 +621,8 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
   async function move(top: number): Promise<Reply> {
     const last = top + (initial.crop?.height ?? initial.height) >= initial.pageHeight;
 
+    drainMutations?.();
+
     if (top > 0) {
       for (const hide of hideTop.splice(0)) hide();
     }
@@ -436,13 +631,16 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
       for (const show of showBottom) show();
     }
 
+    drainMutations?.(true);
+
     if (transcript) {
       const offset = Math.min(top, initial.pageHeight - initial.crop!.height);
       const shift = transcript.offset - offset;
       transcript.element.style.setProperty("top", `${shift}px`, "important");
     } else if (panel && reversed) {
-      // Reversed flex chats report zero at the bottom and negative offsets above it.
       panel.scrollTo({ top: last ? 0 : top - (panel.scrollHeight - panel.clientHeight), behavior: "instant" });
+    } else if (last && top > 0 && checkAppend && root!.scrollHeight > initial.pageHeight) {
+      window.scrollTo({ top: initial.pageHeight - root!.clientHeight, behavior: "instant" });
     } else {
       (panel ?? window).scrollTo({ top: last && top > 0 ? initial.pageHeight : top, behavior: "instant" });
     }
@@ -463,8 +661,6 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     await Promise.allSettled([document.fonts.ready, ...loading.map(image => image.decode())]);
     await frame();
 
-    // Some panels immediately undo a scroll to the first message. A single
-    // full-height child can be moved without fighting the app's scroll lock.
     if (panel && !transcript && !reversed && top === 0 && panel.scrollTop > 0 &&
         panel.scrollTop === panelOrigin?.top && panel.scrollHeight === initial.pageHeight) {
       const stack = panel.firstElementChild;
@@ -490,7 +686,6 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
       return initial;
     }
 
-    // Restore even if the worker disappears between tiles.
     watchdog = window.setTimeout(restore, 6000);
 
     if (command === "check") return check();
@@ -511,15 +706,12 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     override(root, "scroll-snap-type", "none");
     override(root, "overflow-anchor", "none");
 
-    // Hide overlay scrollbars only when doing so cannot reclaim layout width.
     if (scrollable && root.clientWidth === innerWidth) {
       override(root, "scrollbar-width", "none");
     }
 
     inspect(document);
 
-    // Replace estimated sizes with real layout before choosing tile boundaries.
-    // Batch the writes so every deferred card doesn't force its own layout.
     if (deferred.length) {
       for (const element of deferred) override(element, "content-visibility", "visible");
     }
@@ -529,7 +721,7 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     if (choices) {
       await restorePanel();
 
-      if (choices.length === 1 && choices[0]?.child !== undefined) return wrapper(choices[0]);
+      if (!manual && choices.length === 1 && choices[0]?.child !== undefined) return wrapper(choices[0]);
 
       return { ...measure(), choices };
     }
@@ -537,6 +729,11 @@ export async function preparePage(choice?: Target | null): Promise<Reply | Wrapp
     if (scrollable || panel || transcript) prepareOverlays();
 
     initial = measure();
+    if (scrollable && !initial.crop && window === top && !hasShadow) {
+      checkAppend = location.hostname === "www.youtube.com" && location.pathname === "/watch"
+        ? watchYouTube()
+        : watchTail();
+    }
     addEventListener("pagehide", restore);
     document.addEventListener("visibilitychange", restore);
     chrome.runtime.onMessage.addListener(onCommand);
