@@ -10,7 +10,7 @@ const server = Bun.serve({
   fetch(request) {
     const { pathname } = new URL(request.url);
 
-    if (!/^\/((preview|notice)\.(html|css)|[\w-]+\.js|icons\/\d+\.png)$/.test(pathname)) {
+    if (!/^\/((preview|notice)\.(html|css)|[\w-]+\.js|icons\/\d+\.png|geist\.woff2)$/.test(pathname)) {
       return new Response(null, { status: 404 });
     }
 
@@ -221,7 +221,9 @@ function report(runs) {
   return lines.join("\n") + "\n";
 }
 
-const browser = await chromium.launch({ channel: "chromium" });
+const browser = await chromium.launch({
+  executablePath: Bun.env.CHROMIUM_PATH ?? chromium.executablePath(),
+});
 try {
   const sample = await browser.newPage({ viewport: { width: 640, height: 450 } });
   await sample.goto(new URL("./fixture.html", import.meta.url).href);

@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 setDefaultTimeout(60000);
 
 const helium = "/Applications/Helium.app/Contents/MacOS/Helium";
-const executablePath = Bun.env.CHROMIUM_PATH ?? (await Bun.file(helium).exists() ? helium : chromium.executablePath());
+const executablePath = Bun.env.CHROMIUM_PATH ?? chromium.executablePath();
 const extension = Bun.fileURLToPath(new URL("../dist", import.meta.url));
 
 function browserTest(name, run) {
@@ -1997,11 +1997,11 @@ async function checkDrag(context, tab, width, height) {
   await dispatch("mouseMoved", start, "none", 0);
   await dispatch("mousePressed", start, "left", 1);
 
-  for (const x of [start - 20, start - 60, 200, 150, 100]) {
-    await dispatch("mouseMoved", x, "left", 1);
-  }
-
-  await dispatch("mouseReleased", 100, "left", 0);
+  const dropX = 100;
+  await dispatch("mouseMoved", start - 20, "left", 1);
+  await dispatch("mouseMoved", dropX, "left", 1);
+  await dispatch("mouseMoved", dropX, "left", 1);
+  await dispatch("mouseReleased", dropX, "left", 0);
   await tab.waitForFunction(() => window.received, null, { timeout: 4000 });
 
   assert.equal(await tab.evaluate(() => window.count), 1);
@@ -2025,6 +2025,18 @@ browserTest("crop coordinates survive fit and resize and apply to every export",
   const original = await image.getAttribute("src");
   const layer = tab.locator("#crop-layer");
   const size = tab.locator("#crop-size");
+  const actionLayout = button => {
+    const box = button.getBoundingClientRect();
+    const inset = selector => button.querySelector(selector).getBoundingClientRect().left - box.left;
+
+    return [box.width, box.height, inset("svg"), inset("kbd"), getComputedStyle(button).font];
+  };
+
+  await tab.evaluate(() => document.fonts.ready);
+  assert.ok(await tab.evaluate(() => [...document.fonts].some(font => font.family === "Geist" && font.status === "loaded")));
+  assert.equal(await tab.locator("fieldset button").first().getAttribute("id"), "copy");
+  assert.deepEqual(await tab.locator("#crop").evaluate(actionLayout), await tab.locator("#save").evaluate(actionLayout));
+
   const key = value => tab.keyboard.press(value);
   const drag = async (x, y, endX, endY) => {
     await tab.mouse.move(x, y);
@@ -2041,11 +2053,11 @@ browserTest("crop coordinates survive fit and resize and apply to every export",
   const left = box.x + box.width / 4;
   const top = box.y + box.height / 4;
   await drag(left + box.width / 2, top + box.height / 2, left, top);
-  assert.equal(await size.innerText(), "550 × 380 px at 275, 190");
+  assert.equal(await size.textContent(), "550 × 380 px X 275 · Y 190");
   await drag(left, top, left + box.width / 10, top + box.height / 10);
-  assert.equal(await size.innerText(), "440 × 304 px at 385, 266");
+  assert.equal(await size.textContent(), "440 × 304 px X 385 · Y 266");
   await drag(left + box.width / 2, top + box.height / 4, left + box.width * .6, top + box.height / 4);
-  assert.equal(await size.innerText(), "550 × 304 px at 385, 266");
+  assert.equal(await size.textContent(), "550 × 304 px X 385 · Y 266");
 
   await key("f");
   await tab.setViewportSize({ width: 320, height: 490 });
@@ -2055,8 +2067,12 @@ browserTest("crop coordinates survive fit and resize and apply to every export",
   await tab.locator("#selection").focus();
   await key("ArrowLeft");
   await key("Tab");
+  const edge = tab.getByRole("button", { name: "Top edge" });
+  assert.equal(await edge.evaluate(button => button.matches(":focus-visible")), true);
+  assert.equal(await edge.evaluate(button => getComputedStyle(button).backgroundColor), "rgba(0, 0, 0, 0)");
+
   await key("Shift+ArrowUp");
-  assert.equal(await size.innerText(), "550 × 314 px at 384, 256");
+  assert.equal(await size.textContent(), "550 × 314 px X 384 · Y 256");
   await key("Enter");
   await tab.locator("#reset").waitFor({ timeout: 3000 });
   assert.equal(await tab.locator("aside").evaluate(el => el.scrollWidth <= el.clientWidth), true);
@@ -2148,7 +2164,7 @@ browserTest("crop errors keep the selection editable and an immediate reset pres
   await dismiss.focus();
   await key("Enter");
   assert.equal(await dismiss.isVisible(), false);
-  assert.equal(await tab.locator("#crop-size").textContent(), "630 × 450 px at 10, 0");
+  assert.equal(await tab.locator("#crop-size").textContent(), "630 × 450 px X 10 · Y 0");
   await tab.locator("#apply").click();
   await tab.locator("#reset").waitFor({ timeout: 3000 });
 

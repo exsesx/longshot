@@ -43,8 +43,8 @@ function setFit(fitted: boolean) {
   viewer.scrollTop = 0;
 }
 
-function toggleFit() {
-  press(fit);
+function toggleFit(event: MouseEvent) {
+  press(fit, event);
   const fitted = !viewer.classList.contains("fit");
   setFit(fitted);
   localStorage.setItem(fitKey, String(fitted));
@@ -96,8 +96,8 @@ async function closePreview() {
   window.close();
 }
 
-function press(button: HTMLButtonElement) {
-  if (reducedMotion.matches) return;
+function press(button: HTMLButtonElement, event: MouseEvent) {
+  if (!event.detail || reducedMotion.matches) return;
 
   const pulse = button.getAnimations().find(animation => animation.id === "press");
   const start = pulse ? getComputedStyle(button).transform : "none";
@@ -152,12 +152,12 @@ function action(id: keyof typeof feedback, run: () => Promise<void>, detail = ""
     display("idle");
   });
 
-  button.onclick = () => perform(run);
+  button.onclick = event => perform(run, event);
 
-  async function perform(runAction: () => Promise<void>) {
+  async function perform(runAction: () => Promise<void>, event: MouseEvent) {
     if (button.ariaBusy === "true") return;
 
-    press(button);
+    press(button, event);
     dismissNotice();
     clearTimeout(closeTimer);
     clearTimeout(reveal);
@@ -228,14 +228,14 @@ function offerSmallerCopy(copy: ReturnType<typeof action>) {
   const width = Math.max(1, Math.round(image.naturalWidth * scale));
   const height = Math.max(1, Math.round(image.naturalHeight * scale));
   smaller.textContent = `Copy smaller · ${width} × ${height}`;
-  smaller.onclick = () => copy(() => {
+  smaller.onclick = event => copy(() => {
     const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext("2d")!;
     context.imageSmoothingQuality = "high";
     context.drawImage(image, 0, 0, width, height);
 
     return write(canvas.convertToBlob());
-  });
+  }, event);
 }
 
 function tintBackdrop() {
@@ -383,16 +383,16 @@ function showVisibleArea(visible: NonNullable<Shot["visible"]>) {
     button.ariaLabel = label;
     if (index < 9) button.setAttribute("aria-keyshortcuts", number);
     else button.querySelector("kbd")!.remove();
-    button.onclick = () => retryCapture(button, choice, group);
+    button.onclick = event => retryCapture(button, choice, group, event);
     group.append(button);
   }
 }
 
-async function retryCapture(button: HTMLButtonElement, choice: Choice, group: HTMLElement) {
+async function retryCapture(button: HTMLButtonElement, choice: Choice, group: HTMLElement, event: MouseEvent) {
   if (group.ariaBusy === "true") return;
 
   document.querySelector<HTMLElement>("#site:popover-open")?.hidePopover();
-  press(button);
+  press(button, event);
   group.ariaBusy = "true";
   button.ariaBusy = "true";
 

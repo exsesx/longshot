@@ -14,7 +14,10 @@ await rm("dist", { recursive: true, force: true });
 
 const transpiler = new Bun.Transpiler({ loader: "ts", target: "browser" });
 const modules = [...new Bun.Glob("*.ts").scanSync("src")];
-const assets = ["manifest.json", "preview.html", "preview.css", "notice.html", "notice.css", ...Object.values(manifest.icons)];
+const assets = [
+  "manifest.json", "preview.html", "preview.css", "notice.html", "notice.css",
+  "geist.woff2", "geist-OFL.txt", ...Object.values(manifest.icons),
+];
 
 async function compile(file) {
   const source = await Bun.file(`src/${file}`).text();

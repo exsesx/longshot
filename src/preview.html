@@ -54,31 +54,27 @@
     </section>
 
     <div class="details">
-      <div id="dimensions"></div>
-      <div id="format"></div>
+      <div class="metadata">
+        <div id="dimensions"></div>
+        <div id="format"></div>
+        <button id="reset" hidden>Reset</button>
+      </div>
       <div id="status" role="status"></div>
       <button id="smaller" hidden></button>
       <button id="panel-shortcut" hidden>Set a shortcut to choose a panel</button>
-      <div id="crop-tools">
-        <button id="crop" aria-keyshortcuts="r" title="Crop (R)">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3v15h15M3 6h15v15"/></svg>
-          Crop<kbd aria-hidden="true">R</kbd>
-        </button>
-        <button id="reset" hidden>Reset</button>
-      </div>
     </div>
 
     <section id="editor" aria-label="Crop screenshot" hidden>
-      <output id="crop-size"></output>
-      <p id="crop-help">Drag to select. Tab to a handle and use arrow keys to adjust. Hold Shift for 10 px.</p>
+      <output id="crop-size"><strong></strong> <span></span></output>
+      <p id="crop-help">Drag to select. Tab to a handle, then use the arrow keys to resize. Hold Shift for 10&nbsp;px steps.</p>
       <div>
-        <button id="apply" aria-keyshortcuts="Enter">Apply<kbd aria-hidden="true">Enter</kbd></button>
+        <button id="apply" class="primary" aria-keyshortcuts="Enter">Apply<kbd aria-hidden="true">Enter</kbd></button>
         <button id="cancel" aria-keyshortcuts="Escape">Cancel<kbd aria-hidden="true">Esc</kbd></button>
       </div>
     </section>
 
-    <fieldset disabled>
-      <button id="copy" aria-keyshortcuts="c y Control+c Meta+c" title="Copy PNG (C or Y)">
+    <fieldset aria-label="Screenshot actions" disabled>
+      <button id="copy" class="primary" aria-keyshortcuts="c y Control+c Meta+c" title="Copy PNG (C or Y)">
         <span class="feedback" aria-live="polite" aria-atomic="true">
           <span class="idle">
             <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>
@@ -86,6 +82,15 @@
           </span>
         </span>
         <kbd aria-hidden="true">C</kbd>
+      </button>
+      <button id="crop" aria-keyshortcuts="r" title="Crop (R)">
+        <span class="feedback">
+          <span class="idle">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3v15h15M3 6h15v15"/></svg>
+            Crop
+          </span>
+        </span>
+        <kbd aria-hidden="true">R</kbd>
       </button>
       <button id="save" aria-keyshortcuts="s Control+s Meta+s">
         <span class="feedback" aria-live="polite" aria-atomic="true">
@@ -125,7 +130,7 @@
       </button>
     </fieldset>
 
-    <label><input type="checkbox" id="close" aria-keyshortcuts="a">Close after action<kbd>A</kbd></label>
+    <label><input type="checkbox" id="close" aria-keyshortcuts="a">Close after action<kbd aria-hidden="true">A</kbd></label>
   </aside>
 
   <div class="backdrop" aria-hidden="true"><div id="wash"></div></div>

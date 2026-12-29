@@ -26,7 +26,8 @@ function adjust(rect: Crop, bounds: Crop, edge: string, dx: number, dy: number):
 export function cropSelection(bounds: Crop) {
   const layer = document.querySelector<HTMLElement>("#crop-layer")!;
   const selection = document.querySelector<HTMLElement>("#selection")!;
-  const size = document.querySelector<HTMLOutputElement>("#crop-size")!;
+  const size = document.querySelector("#crop-size strong")!;
+  const origin = document.querySelector("#crop-size span")!;
   const viewer = document.querySelector("main")!;
   let rect = bounds;
   let scrolling = 0;
@@ -39,7 +40,8 @@ export function cropSelection(bounds: Crop) {
     layer.style.setProperty("--r", `${100 * (x + width) / bounds.width}%`);
     layer.style.setProperty("--b", `${100 * (y + height) / bounds.height}%`);
     selection.classList.toggle("full", width === bounds.width && height === bounds.height);
-    size.value = `${width} × ${height} px at ${x}, ${y}`;
+    size.textContent = `${width} × ${height} px`;
+    origin.textContent = `X ${x} · Y ${y}`;
   }
 
   function point(event: PointerEvent) {

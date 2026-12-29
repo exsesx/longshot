@@ -1,3 +1,12 @@
+@font-face {
+  font-family: Geist;
+  src: url("geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: optional;
+}
+
+:root { --sans: Geist, system-ui, sans-serif; }
+
 .capture-popup {
   margin: 0;
   width: 378px;
@@ -15,7 +24,7 @@
   box-sizing: border-box;
   color: #f6f6f6;
   background: #212121;
-  font: 400 14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font: 400 14px/1.45 var(--sans);
   font-variant-numeric: tabular-nums;
   letter-spacing: -.01em;
 }

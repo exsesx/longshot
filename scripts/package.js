@@ -9,7 +9,7 @@ if (Bun.env.RELEASE_TAG && Bun.env.RELEASE_TAG !== `v${version}`) {
 const modules = [...new Bun.Glob("*.ts").scanSync("src")];
 const files = [
   "manifest.json", "preview.html", "preview.css", "notice.html", "notice.css", "LICENSE",
-  ...Object.values(icons), ...modules.map(file => file.replace(/\.ts$/, ".js")),
+  "geist.woff2", "geist-OFL.txt", ...Object.values(icons), ...modules.map(file => file.replace(/\.ts$/, ".js")),
 ];
 const name = `longshot-${version}.zip`;
 const archive = `release/${name}`;

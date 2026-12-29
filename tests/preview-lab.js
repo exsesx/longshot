@@ -168,11 +168,13 @@ const toggle = `
     nav[data-closed]::before { content:"Close requested"; position:absolute; bottom:100%; background:#333; color:white; padding:4px 8px; }
   </style>`;
 
+const font = (await Bun.file("dist/geist.woff2").bytes()).toBase64();
 const html = page
   .replace('href="icons/32.png"', `href="${favicon}"`)
   .replaceAll('src="icons/128.png"', `src="${logo}"`)
   .replace('<link rel="stylesheet" href="preview.css">', () => `<style>${css}</style>`)
   .replace('<link rel="stylesheet" href="notice.css">', () => `<style>${noticeCSS}</style>`)
+  .replace("geist.woff2", `data:font/woff2;base64,${font}`)
   .replace('<script type="module" src="preview.js"></script>', "")
   .replace("</body>", () => `${toggle}<script>(${fixtures.toString()})();</script><script type="module">${script}</script></body>`);
 

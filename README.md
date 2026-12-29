@@ -127,7 +127,9 @@ Two things can still cause network activity outside Longshot.
 
 `bun run lint` rejects code comments in JavaScript, TypeScript, CSS, HTML, SVG, JSON and YAML. It checks tracked files and new files at the root or under `.github/`, `scripts/`, `src/`, `store/` and `tests/`. The baseline is zero. Record non-obvious decisions in local Beads and file issues for workarounds.
 
-`bun run test` runs lint, builds the extension and runs two browser tests at a time in disposable headless profiles. Use `bun test` for a sequential run without lint. The suite uses Helium on macOS when installed or Playwright's Chrome for Testing. To install the latter, run `bun x --bun --no-install playwright-core install --no-shell chromium`. Set `CHROMIUM_PATH` to select a compatible executable.
+`bun run test` runs lint, builds the extension and runs two browser tests at a time in disposable headless profiles. Use `bun test` for a sequential run without lint.
+
+The browser tests and layout audit use the same Chrome for Testing build as CI. Run `bun x --bun --no-install playwright-core install --no-shell chromium` once and again after upgrading `playwright-core`. Playwright reuses its shared cache across checkouts and skips the separate headless shell. For a compatibility run, set `CHROMIUM_PATH` to a specific executable, for example `CHROMIUM_PATH=/Applications/Helium.app/Contents/MacOS/Helium bun run test`.
 
 The [document fixture](tests/fixture.html) and [chat fixture](tests/chat.html) exercise pixel alignment, scaling, sticky and fixed content, animation, lazy images, open shadow DOM, nested and reversed scrolling, bottom-locked threads, growth and oversized pages. The test harness uses browser automation to invoke the real toolbar action and grants clipboard read access only to the loopback fixture. It checks the resulting PNG, cleanup, cancellation, network requests and worker storage. The extension has no automation or clipboard-read permission.
 
@@ -135,7 +137,7 @@ To run just the privacy checks, use `bun test -t 'privacy boundary|connect-src|o
 
 The suite covers 1×, 1.25× and 2× scaling and browser zoom from 80% to 200%. It checks shortcut registration, invokes the toolbar action through automation and reads the headless browser clipboard. The Apps Script and Claude tests intercept all fixture requests locally and simulate the permission decision. Test the native permission dialog, physical keystrokes, desktop paste and the system share sheet separately.
 
-To audit the preview, run `bun tests/layout-shift.js before` and `bun tests/layout-shift.js after` against the corresponding builds. The harness requires Playwright's Chromium and FFmpeg (`bun x --bun --no-install playwright-core install --no-shell chromium ffmpeg`). It serves the built preview on loopback with delayed test data, records the 390 px and 1440 px layouts and writes reports and videos under `out/layout-shift/`.
+To audit the preview, run `bun tests/layout-shift.js before` and `bun tests/layout-shift.js after` against the corresponding builds. The Chromium setup above also installs Playwright's FFmpeg. The harness serves the built preview on loopback with delayed test data, records the 390 px and 1440 px layouts and writes reports and videos under `out/layout-shift/`.
 
 After building, run `bun tests/preview-lab.js` and open `out/layout-shift/motion/lab.html` to try delayed actions, failures, retries, grayscale and expired captures. The lab uses generated images and simulates exports. It stays outside the extension package.
 
