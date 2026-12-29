@@ -8,7 +8,7 @@ The capture shortcut is **Option + Shift + S** on macOS (**Alt + Shift + S** els
 
 ## Install from source
 
-Use Helium or another Chromium 157+ browser and Bun 1.4.5.
+Use Helium or another Chromium 157+ browser and Bun 1.5.0.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
